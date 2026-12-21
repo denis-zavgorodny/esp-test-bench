@@ -5,11 +5,11 @@
  * esp-emu is Apache-2.0 (Copyright Espressif Systems); its LICENSE is kept
  * next to the files in the cache.
  */
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 export const ESP_EMU_VERSION = '1.6.0';
 const ARCHIVE = `esp-emu-${ESP_EMU_VERSION}-wasm.tar.gz`;
@@ -44,20 +44,65 @@ export async function espEmuPackageDir(): Promise<string> {
     throw new Error(`${ARCHIVE}: SHA-256 ${digest} does not match the pinned ${SHA256}`);
   }
 
-  // Unpack into a fresh directory of its own, then move only the files we use.
+  // Take only the files we use out of the archive, in Node: no `tar` on PATH is
+  // needed (on Windows, Git Bash's GNU tar reads C:\... as a remote host).
+  const prefix = `esp-emu-${ESP_EMU_VERSION}-wasm/www/pkg/`;
+  const entries = tarEntries(gunzipSync(archive));
+  const wanted = FILES.map((f) => {
+    const data = entries.get(prefix + f);
+    if (!data) throw new Error(`${ARCHIVE}: ${prefix + f} is missing`);
+    return [f, data] as const;
+  });
+
+  // Write into a fresh directory of its own, then move the files into the cache.
   mkdirSync(join(cacheRoot(), 'tmp'), { recursive: true });
   const staging = mkdtempSync(join(cacheRoot(), 'tmp', 'esp-emu-'));
   try {
-    const archivePath = join(staging, ARCHIVE);
-    writeFileSync(archivePath, archive);
-    const unpacked = join(staging, 'unpacked');
-    mkdirSync(unpacked);
-    execFileSync('tar', ['-xzf', archivePath, '-C', unpacked]);
-    const pkg = join(unpacked, `esp-emu-${ESP_EMU_VERSION}-wasm`, 'www', 'pkg');
     mkdirSync(dir, { recursive: true });
-    for (const f of FILES) renameSync(join(pkg, f), join(dir, f));
+    for (const [f, data] of wanted) {
+      writeFileSync(join(staging, f), data);
+      renameSync(join(staging, f), join(dir, f));
+    }
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
   return dir;
+}
+
+/**
+ * The regular files of a tar archive by path. Understands ustar names with a
+ * prefix, GNU long names and pax `path` records; other entries are skipped.
+ */
+export function tarEntries(tar: Buffer): Map<string, Buffer> {
+  const files = new Map<string, Buffer>();
+  const text = (from: number, length: number) => {
+    const field = tar.subarray(from, from + length);
+    const end = field.indexOf(0);
+    return field.subarray(0, end === -1 ? length : end).toString('utf8');
+  };
+  let offset = 0;
+  let nextName: string | undefined;
+  while (offset + 512 <= tar.length) {
+    const header = offset;
+    if (tar.subarray(header, header + 512).every((b) => b === 0)) break; // end of archive
+    const size = parseInt(text(header + 124, 12).trim() || '0', 8);
+    const type = String.fromCharCode(tar[header + 156] || 0x30);
+    const body = tar.subarray(header + 512, header + 512 + size);
+    offset = header + 512 + Math.ceil(size / 512) * 512;
+
+    if (type === 'L') { // GNU long name for the next entry
+      nextName = body.toString('utf8').replace(/\0+$/, '');
+      continue;
+    }
+    if (type === 'x') { // pax extended header for the next entry
+      const path = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(body.toString('utf8'));
+      if (path) nextName = path[1];
+      continue;
+    }
+    const prefix = text(header + 345, 155);
+    const name = nextName ?? (prefix ? `${prefix}/${text(header, 100)}` : text(header, 100));
+    nextName = undefined;
+    if (type === '0' || type === '\0' || type === '7') files.set(name.replace(/^\.\//, ''), Buffer.from(body));
+  }
+  return files;
 }
