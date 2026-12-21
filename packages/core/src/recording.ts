@@ -17,7 +17,8 @@ export type BenchRecord =
   | { at: Microseconds; kind: 'udp'; ip: string; port: number; bytes: number }
   | { at: Microseconds; kind: 'http_request'; service: string; method: string; path: string;
       headers: Record<string, string>; body: string }
-  | { at: Microseconds; kind: 'phase'; phase: string };
+  | { at: Microseconds; kind: 'phase'; phase: string }
+  | { at: Microseconds; kind: 'note'; text: string };
 
 export type RecordKind = BenchRecord['kind'];
 export type RecordOf<K extends RecordKind> = Extract<BenchRecord, { kind: K }>;

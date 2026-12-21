@@ -1,4 +1,4 @@
-export { Bench, BenchTimeout, type BenchOptions } from './bench.ts';
+export { Bench, BenchTimeout, FirmwareFault, type BenchOptions } from './bench.ts';
 export { loadEngine } from './engines.ts';
 export { maskLogTimestamps, Recording, type BenchRecord, type RecordKind, type RecordOf, type RecordingComparison } from './recording.ts';
 export {
@@ -6,3 +6,8 @@ export {
   type Endpoint, type HttpServiceOptions, type Service, type ServiceContext, type TcpService, type TlsOptions,
   type UdpService,
 } from './services.ts';
+export { benchDir, projectCa, writeFirmwareHeader, type CertificateAndKey, type ProjectCa } from './ca.ts';
+export {
+  buildPlatformio, DEFAULT_WIFI, FirmwareBuildError, loadFirmware, loadImage, mergeImages,
+  type BuiltFirmware, type FirmwareSource,
+} from './firmware.ts';

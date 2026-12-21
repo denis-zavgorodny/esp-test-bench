@@ -1,0 +1,73 @@
+"""button-report, end to end: the board, its button and LED, and the report server."""
+
+
+def test_the_led_is_on_once_wifi_is_connected(device):
+    with device.arrange() as given:
+        given.boot()
+
+    with device.act() as when:
+        when.run_until(when.serial.line("Wi-Fi connected"), timeout="10s")
+        when.run_for("10ms")
+
+    with device.assert_() as then:
+        then.led.is_on()
+
+
+def test_a_press_is_reported_with_its_count(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.button.click("200ms")
+        when.run_for("3s")
+
+    with device.assert_() as then:
+        then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+
+
+def test_contact_bounce_counts_as_one_press(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        for _ in range(4):  # a bouncing contact: 5 ms down, 5 ms up
+            when.button.click("5ms")
+            when.run_for("5ms")
+        when.button.click("200ms")
+        when.run_for("4s")
+
+    with device.assert_() as then:
+        then.serial.never("Pressed, count=2")
+        then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+
+
+def test_a_failed_report_is_tried_again_a_second_later(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=500, times=1)
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.button.click("200ms")
+        when.run_for("6s")
+
+    with device.assert_() as then:
+        # The retry waits 1 s, then the new connection's TLS handshake takes about 1 s.
+        then.api.gaps("/presses").approx(["2s"], tolerance="0.5s")
+        then.serial.contains("report count=1 -> 200")
+
+
+def test_a_report_that_fails_twice_is_given_up(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=500)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.button.click("200ms")
+        when.run_for("8s")
+
+    with device.assert_() as then:
+        then.api.gaps("/presses").approx(["2s"], tolerance="0.5s")  # two tries: 1 s wait + TLS
+        then.serial.contains("report count=1 given up")

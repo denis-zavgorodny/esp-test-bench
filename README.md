@@ -8,19 +8,30 @@ services, and tests drive it in Arrange / Act / Assert.
 > Status: engine spike. APIs will change.
 
 ```python
-def test_power_cut_is_reported_after_the_debounce(sensor):
-    with sensor.arrange():
-        sensor.set_pin(MAINS_PIN, True)
-        sensor.run_until(http_request(path="/sensor", body_json={"mains": True}), seconds=30)
+@bench
+def device(b):
+    b.board("esp32", firmware=platformio(env="bench"))
+    b.part("button", parts.Button(pin=4))
+    b.service("api", services.Https("10.0.2.1"))
 
-    with sensor.act():
-        cut_at = sensor.now()
-        sensor.set_pin(MAINS_PIN, False)
 
-    with sensor.assert_():
-        report = sensor.run_until(http_request(path="/sensor", body_json={"mains": False}), seconds=5)
-        assert 2.0 < report["at"] / 1e6 - cut_at < 3.0
+def test_a_press_is_reported_with_its_count(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.button.click("200ms")
+        when.run_for("3s")
+
+    with device.assert_() as then:
+        then.api.received("POST", "/presses", json={"count": 1}, within="3s")
 ```
+
+Arrange configures and boots, Act applies stimuli and moves emulated time,
+Assert only checks what was recorded. The phases come in that order, once
+each (`@multi_act(reason=...)` allows more Acts), and a phase object offers
+only its own actions: anything else raises `PhaseError`.
 
 ## Layout
 
@@ -31,6 +42,7 @@ def test_power_cut_is_reported_after_the_debounce(sensor):
 | `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS), and the JSON-RPC host for other languages. |
 | `packages/conformance` | Engine conformance suite and its reference firmware (`firmware/etb-probe`). |
 | `python` | pytest plugin: `bench` fixture, the Arrange / Act / Assert gate. |
+| `examples/button-report` | Example firmware (a button, an LED, HTTPS reports) and its end-to-end tests. |
 
 ## Requirements
 
@@ -48,7 +60,22 @@ npm run conformance           # engine conformance suite, esp-emu-wasm
 
 cd python && python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/pytest
+
+cd ../examples/button-report && ../../python/.venv/bin/pytest tests
 ```
+
+## Testing your firmware
+
+The bench builds a PlatformIO environment itself and merges its flash image:
+`platformio(project, env="bench")`. Before it builds, it writes
+`.esp-test-bench/include/esp_test_bench.h` into the project: the bench's Wi-Fi
+network (`ETB_WIFI_SSID`, `ETB_WIFI_PASSWORD`) and the project's test CA
+(`ETB_CA_PEM`), which signs the certificates of `services.Https`. The test
+environment puts that directory on its include path, as
+`examples/button-report/platformio.ini` does. Keep `.esp-test-bench/` out of
+version control: it holds test-only keys.
+
+A ready image works too: `image("merged.bin", elf="app.elf")`.
 
 ## Licence
 

@@ -1,6 +1,6 @@
 import { Bench } from '@esp-test-bench/core';
 import { buildFirmware } from '../packages/conformance/src/firmware.ts';
-const fw = buildFirmware('etb-probe');
+const fw = (await buildFirmware('etb-probe'));
 for (const wifi of [false, true]) for (const stepUs of [1000, 10000]) {
   const bench = await Bench.start({ engine: 'esp-emu-wasm', firmware: fw, wifi: { ssid: 'etb-ssid', password: 'etb-password' }, stepUs });
   await bench.waitForLine(/^ETB boot/, 3e6);

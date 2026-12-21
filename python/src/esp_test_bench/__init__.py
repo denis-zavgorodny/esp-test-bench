@@ -1,9 +1,11 @@
 """esp-test-bench: end-to-end tests for ESP32 firmware on a virtual bench."""
 
-from .bench import Bench, Firmware, HttpService, PhaseError, http_request, uart_line
-from .host import BenchTimeout, Host, HostError
+from . import parts, services
+from .description import Description, bench, image, multi_act, platformio
+from .host import BenchTimeout, FirmwareFault, Host, HostError
+from .runtime import ArrangeError, PhaseError, TestBench
 
 __all__ = [
-    "Bench", "BenchTimeout", "Firmware", "Host", "HostError", "HttpService", "PhaseError",
-    "http_request", "uart_line",
+    "ArrangeError", "BenchTimeout", "Description", "FirmwareFault", "Host", "HostError", "PhaseError", "TestBench",
+    "bench", "image", "multi_act", "parts", "platformio", "services",
 ]

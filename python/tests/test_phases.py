@@ -1,101 +1,203 @@
-"""The Arrange / Act / Assert gate, without an engine."""
+"""The Arrange / Act / Assert rules, on a fake host: no engine needed."""
 
 import pytest
 
-from esp_test_bench.bench import Bench, PhaseError
+from esp_test_bench import ArrangeError, PhaseError, parts, services
+from esp_test_bench.description import Description, image
+from esp_test_bench.host import BenchTimeout
+from esp_test_bench.runtime import Run, TestBench
 
 
 class FakeHost:
-    def __init__(self):
+    def __init__(self, records=(), timeout=False):
         self.calls = []
+        self.records = list(records)
+        self.timeout = timeout
+        self.now = 0
 
     def call(self, method, **params):
         self.calls.append((method, params))
+        if method == "now":
+            return self.now
+        if method == "run":
+            self.now += params["us"]
+        if method == "run_until":
+            if self.timeout:
+                raise BenchTimeout("not seen", "BenchTimeout")
+            return {}
+        if method == "recording":
+            return self.records
+        if method == "start":
+            return {"chip": "esp32"}
+        return None
 
 
-def bench(multi_act=False):
-    return Bench(FakeHost(), multi_act=multi_act)
+def make(records=(), multi_act=None, timeout=False):
+    d = Description()
+    d.board("esp32", firmware=image("merged.bin"))
+    d.part("button", parts.Button(pin=4))
+    d.part("led", parts.Led(pin=2))
+    d.service("api", services.Https("10.0.2.1"))
+    host = FakeHost(records, timeout)
+    run = Run(host, d, multi_act)
+    return TestBench(run), run, host
 
 
-def test_the_usual_order_passes():
-    b = bench()
-    with b.arrange():
-        b.set_pin(27, True)
-    with b.act():
-        b.set_pin(27, False)
-    with b.assert_():
-        b.run(1)
-    b.finish()
+def request(at, body='{"count":1}'):
+    return {"at": at, "kind": "http_request", "service": "api", "method": "POST", "path": "/presses",
+            "headers": {}, "body": body}
 
 
-def test_arrange_is_optional():
-    b = bench()
-    with b.act():
-        b.set_pin(1, True)
-    b.finish()
+def test_the_usual_test_passes():
+    bench, run, host = make([request(1_500_000)])
+    with bench.arrange() as given:
+        given.api.respond("POST", "/presses")
+        given.boot()
+    with bench.act() as when:
+        when.button.click("200ms")
+        when.run_for("3s")
+    with bench.assert_() as then:
+        then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+    run.finish()
+    assert ("set_pin", {"pin": 4, "level": True}) in host.calls  # released at boot: active low
 
 
-def test_a_second_act_is_refused():
-    b = bench()
-    with b.act():
+def test_nothing_is_offered_outside_the_phases():
+    bench, _, _ = make()
+    with pytest.raises(PhaseError, match="outside a phase"):
+        bench.boot()
+
+
+def test_assert_cannot_move_time_or_apply_stimuli():
+    bench, _, _ = make()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act():
         pass
-    with b.assert_():
+    with pytest.raises(PhaseError):  # the block checks nothing after the refusals below
+        with bench.assert_() as then:
+            with pytest.raises(PhaseError, match="run_for belongs to act"):
+                then.run_for("1s")
+            with pytest.raises(PhaseError, match="button.press belongs to act"):
+                then.button.press()
+
+
+def test_act_cannot_configure_services():
+    bench, _, _ = make()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        with pytest.raises(PhaseError, match="api.respond belongs to arrange"):
+            when.api.respond("POST", "/presses")
+
+
+def test_act_needs_a_booted_board():
+    bench, _, _ = make()
+    with pytest.raises(PhaseError, match="given.boot"):
+        with bench.act():
+            pass
+
+
+def test_a_second_act_needs_multi_act_with_a_reason():
+    bench, _, _ = make([request(0)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act():
         pass
+    with bench.assert_() as then:
+        then.api.received("POST", "/presses")
     with pytest.raises(PhaseError, match="multi_act"):
-        with b.act():
+        with bench.act():
             pass
 
 
 def test_multi_act_allows_act_assert_pairs():
-    b = bench(multi_act=True)
-    for _ in range(3):
-        with b.act():
-            b.set_pin(4, True)
-        with b.assert_():
-            b.run(0.1)
-    b.finish()
+    bench, run, _ = make([request(1)], multi_act="outage, then recovery")
+    with bench.arrange() as given:
+        given.boot()
+    for _ in range(2):
+        with bench.act() as when:
+            when.button.click()
+        with bench.assert_() as then:
+            then.button.presses()
+    run.finish()
 
 
-def test_assert_only_observes():
-    b = bench()
-    with b.act():
+def test_an_assert_that_checks_nothing_fails():
+    bench, _, _ = make()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act():
         pass
-    with b.assert_():
-        with pytest.raises(PhaseError, match="assert only observes"):
-            b.set_pin(27, True)
-        with pytest.raises(PhaseError, match="assert only observes"):
-            b.uart_write("x\n")
-
-
-def test_assert_needs_an_act():
-    b = bench()
-    with b.arrange():
-        pass
-    with pytest.raises(PhaseError, match="needs an act"):
-        with b.assert_():
+    with pytest.raises(PhaseError, match="no assertions"):
+        with bench.assert_():
             pass
 
 
-def test_arrange_cannot_follow_act():
-    b = bench()
-    with b.act():
+def test_a_test_without_assert_fails():
+    bench, run, _ = make()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act():
         pass
-    with pytest.raises(PhaseError, match="cannot come after act"):
-        with b.arrange():
-            pass
+    with pytest.raises(PhaseError, match="no assertions"):
+        run.finish()
 
 
-def test_phases_do_not_nest():
-    b = bench()
-    with b.arrange():
-        with pytest.raises(PhaseError, match="inside arrange"):
-            with b.act():
-                pass
+def test_arrange_that_never_gets_ready_is_an_arrange_error():
+    bench, _, _ = make(timeout=True)
+    with pytest.raises(ArrangeError, match="Wi-Fi connected"):
+        with bench.arrange() as given:
+            given.boot(until=given.serial.line("Wi-Fi connected"), timeout="10s")
 
 
-def test_a_test_without_act_fails():
-    b = bench()
-    with b.arrange():
-        pass
-    with pytest.raises(PhaseError, match="no act"):
-        b.finish()
+def test_received_within_counts_from_the_first_stimulus():
+    bench, _, host = make([request(5_000_000)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")      # no stimulus yet
+        when.button.click()     # first stimulus at 1 s
+        when.run_for("5s")
+    with pytest.raises(AssertionError, match="within 3s of the first stimulus"):
+        with bench.assert_() as then:
+            then.api.received("POST", "/presses", within="3s")  # the request came 4 s after it
+
+
+def test_two_parts_cannot_drive_one_pin():
+    d = Description()
+    d.part("a", parts.Button(pin=4))
+    with pytest.raises(ValueError, match="both drive GPIO4"):
+        d.part("b", parts.DigitalSource(pin=4))
+
+
+def test_run_until_in_act_does_not_judge_and_assert_mentions_it():
+    bench, _, host = make([], timeout=True)
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        assert when.run_until(when.serial.line("Wi-Fi connected"), timeout="10s") is None
+    assert ("note", {"text": "run_until(a serial line containing 'Wi-Fi connected') gave up after 10s"}) in host.calls
+    with pytest.raises(AssertionError, match=r"(?s)did not receive.*gave up after 10s"):
+        with bench.assert_() as then:
+            then.api.received("POST", "/presses")
+
+
+def test_a_firmware_fault_is_its_own_error():
+    from esp_test_bench import FirmwareFault
+
+    bench, _, host = make()
+    original = host.call
+
+    def call(method, **params):
+        if method == "run":
+            raise FirmwareFault("the firmware faulted at 1.000 s emulated", "abort() at main.cpp:42", 1_000_000)
+        return original(method, **params)
+
+    host.call = call
+    with bench.arrange() as given:
+        given.boot()
+    with pytest.raises(FirmwareFault) as fault:
+        with bench.act() as when:
+            when.run_for("2s")
+    assert "main.cpp:42" in fault.value.report

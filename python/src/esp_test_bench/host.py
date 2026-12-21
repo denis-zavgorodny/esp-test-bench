@@ -31,6 +31,18 @@ class BenchTimeout(HostError):
     """What the test waited for did not happen in the emulated time it allowed."""
 
 
+class FirmwareFault(Exception):
+    """The firmware stopped on a fault (panic, abort, CPU exception); time cannot move on.
+
+    `report` is the engine's fault report, with the backtrace when the ELF was given.
+    """
+
+    def __init__(self, message: str, report: str = "", at_us: int = 0):
+        super().__init__(message)
+        self.report = report
+        self.at_us = at_us
+
+
 class Host:
     """One Node.js host process; it runs at most one bench at a time."""
 
@@ -73,7 +85,11 @@ class Host:
             raise HostError(f"out-of-order response: {line.strip()}")
         if "error" in response:
             error = response["error"]
-            kind = (error.get("data") or {}).get("type", "Error")
+            data = error.get("data") or {}
+            kind = data.get("type", "Error")
+            if kind == "FirmwareFault":
+                raise FirmwareFault(error.get("message", "the firmware faulted"), data.get("report", ""),
+                                    data.get("at", 0))
             cls = BenchTimeout if kind == "BenchTimeout" else HostError
             raise cls(error.get("message", "host error"), kind)
         return response.get("result")

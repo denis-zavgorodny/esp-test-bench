@@ -5,7 +5,8 @@
  *
  * Methods:
  *   ping                                   -> "pong"
- *   start {engine, firmware: {chip, flash, elf?}, wifi?, step_us?, epoch_ms?, services?}
+ *   start {engine, firmware, wifi?, step_us?, epoch_ms?, services?, project?}
+ *     firmware: {kind: "image", chip, flash, elf?} | {kind: "platformio", project, env}
  *   now                                    -> emulated µs
  *   phase {name}
  *   set_pin {pin, level}
@@ -14,7 +15,9 @@
  *   run {us}
  *   run_until {match, timeout_us}          -> the matching record
  *   recording {since?}                     -> records (engine diagnostics left out)
+ *   note {text}                            a bench note in the recording
  *   stats
+ *   service_set {name, rules?, failure?}  change a running HTTP service
  *   close
  *
  * `match` is a record pattern: every key must equal the record's value, or
@@ -23,9 +26,11 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-import { Bench, BenchTimeout } from './bench.ts';
+import { Bench, BenchTimeout, FirmwareFault } from './bench.ts';
 import type { BenchRecord } from './recording.ts';
-import { httpService, type Service } from './services.ts';
+import { projectCa } from './ca.ts';
+import { DEFAULT_WIFI, loadFirmware, type FirmwareSource } from './firmware.ts';
+import { httpService, type Service, type TlsOptions } from './services.ts';
 
 interface Request { jsonrpc: '2.0'; id: number | string; method: string; params?: Record<string, unknown> }
 
@@ -53,28 +58,85 @@ export function matches(record: unknown, pattern: Pattern): boolean {
   return true;
 }
 
+/** One answer rule of an HTTP service; rules are tried in order. */
+interface Rule {
+  method: string;
+  path: string;
+  status?: number;
+  body?: string;
+  content_type?: string;
+  /** Answer this many requests, then step aside for the next matching rule. */
+  times?: number;
+}
+
+/** What the service does instead of its rules: answer every request with a status, reset, or stay silent. */
+type Failure = number | 'reset' | 'timeout';
+
 interface HttpServiceSpec {
   type: 'http';
   name: string;
   ip?: string;
+  /** Name the firmware connects to, when it is not `ip`; goes in the certificate. */
+  host?: string;
   port: number;
-  tls?: { cert: string; key: string; ciphers?: string; max_version?: 'TLSv1.2' | 'TLSv1.3' };
-  /** Answers by "METHOD /path"; anything else gets 404. */
-  routes: Record<string, { status?: number; body?: string; content_type?: string }>;
+  /**
+   * "auto": a certificate for `host` or `ip`, signed by the project's test CA.
+   * Or PEM files of a certificate the firmware trusts some other way.
+   */
+  tls?: 'auto' | { cert: string; key: string; ciphers?: string; max_version?: 'TLSv1.2' | 'TLSv1.3' };
+  rules?: Rule[];
 }
 
-function buildServices(specs: HttpServiceSpec[] = []): Service[] {
-  return specs.map((spec) => httpService({
-    name: spec.name, ip: spec.ip, port: spec.port,
-    tls: spec.tls && { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
-      ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version },
-    handler(request, response) {
-      const route = spec.routes[`${request.method} ${request.url}`];
-      response.statusCode = route ? (route.status ?? 200) : 404;
-      if (route?.content_type) response.setHeader('content-type', route.content_type);
-      response.end(route?.body ?? '');
-    },
-  }));
+interface LiveService {
+  rules: Array<Rule & { used: number }>;
+  failure?: Failure;
+}
+
+const liveServices = new Map<string, LiveService>();
+
+async function buildServices(specs: HttpServiceSpec[] = [], project: string): Promise<Service[]> {
+  liveServices.clear();
+  const services: Service[] = [];
+  for (const spec of specs) {
+    let tls: TlsOptions | undefined;
+    if (spec.tls === 'auto') {
+      const name = spec.host ?? spec.ip;
+      if (!name) throw new Error(`service ${spec.name}: tls "auto" needs ip or host`);
+      tls = await (await projectCa(project)).issue([name]);
+    } else if (spec.tls) {
+      tls = { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
+        ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version };
+    }
+    const live: LiveService = { rules: (spec.rules ?? []).map((r) => ({ ...r, used: 0 })) };
+    liveServices.set(spec.name, live);
+    services.push(httpService({
+      name: spec.name, ip: spec.ip, port: spec.port, tls,
+      handler(request, response) {
+        if (live.failure === 'timeout') return; // never answer
+        if (live.failure === 'reset') {
+          request.socket.destroy();
+          return;
+        }
+        if (typeof live.failure === 'number') {
+          response.statusCode = live.failure;
+          response.end();
+          return;
+        }
+        const rule = live.rules.find((r) => r.method === request.method && r.path === request.url &&
+          (r.times === undefined || r.used < r.times));
+        if (!rule) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        rule.used++;
+        response.statusCode = rule.status ?? 200;
+        if (rule.content_type) response.setHeader('content-type', rule.content_type);
+        response.end(rule.body ?? '');
+      },
+    }));
+  }
+  return services;
 }
 
 const visible = (records: BenchRecord[]) => records.filter((r) => r.kind !== 'engine_log');
@@ -90,13 +152,14 @@ async function main(): Promise<void> {
     ping: () => 'pong',
     async start(p) {
       if (bench) throw new Error('a bench is already running');
+      const wifi = p.wifi ?? DEFAULT_WIFI;
+      const firmware = await loadFirmware(p.firmware as FirmwareSource, wifi);
+      const project = firmware.project ?? p.project ?? process.cwd();
       bench = await Bench.start({
-        engine: p.engine ?? 'esp-emu-wasm',
-        firmware: { chip: p.firmware.chip, flash: new Uint8Array(readFileSync(p.firmware.flash)),
-          elf: p.firmware.elf ? new Uint8Array(readFileSync(p.firmware.elf)) : undefined },
-        wifi: p.wifi, stepUs: p.step_us, epochMs: p.epoch_ms, services: buildServices(p.services),
+        engine: p.engine ?? 'esp-emu-wasm', firmware: firmware.image,
+        wifi, stepUs: p.step_us, epochMs: p.epoch_ms, services: await buildServices(p.services, project),
       });
-      return { engine: bench.engine.info };
+      return { engine: bench.engine.info, chip: firmware.image.chip, flash: firmware.flashPath, project };
     },
     now: () => need().now(),
     phase: (p) => need().phase(p.name),
@@ -106,7 +169,15 @@ async function main(): Promise<void> {
     run: (p) => need().run(p.us),
     run_until: (p) => need().runUntil((r) => matches(r, p.match), p.timeout_us, JSON.stringify(p.match)),
     recording: (p) => visible(p.since === undefined ? need().recording.records : need().recording.since(p.since)),
+    note: (p) => need().note(p.text),
     stats: () => need().stats,
+    /** Change a running service: replace its rules, or make it fail (null: stop failing). */
+    service_set(p) {
+      const live = liveServices.get(p.name);
+      if (!live) throw new Error(`no service ${p.name}`);
+      if (p.rules) live.rules = p.rules.map((r: Rule) => ({ ...r, used: 0 }));
+      if ('failure' in p) live.failure = p.failure ?? undefined;
+    },
     async close() {
       await bench?.close();
       bench = undefined;
@@ -135,10 +206,12 @@ async function main(): Promise<void> {
         const result = await method(request.params ?? {});
         out({ jsonrpc: '2.0', id: request.id, result: result ?? null });
       } catch (error) {
-        const timeout = error instanceof BenchTimeout;
+        const type = error instanceof BenchTimeout ? 'BenchTimeout'
+          : error instanceof FirmwareFault ? 'FirmwareFault' : (error as Error)?.name ?? 'Error';
         out({ jsonrpc: '2.0', id: request.id, error: {
-          code: timeout ? 1 : -32000, message: error instanceof Error ? error.message : String(error),
-          data: { type: timeout ? 'BenchTimeout' : (error as Error)?.name ?? 'Error' } } });
+          code: type === 'BenchTimeout' ? 1 : type === 'FirmwareFault' ? 2 : -32000,
+          message: error instanceof Error ? error.message : String(error),
+          data: { type, ...(error instanceof FirmwareFault ? { report: error.report, at: error.at } : {}) } } });
       }
     });
   }

@@ -1,6 +1,6 @@
 import { Bench } from '@esp-test-bench/core';
 import { buildFirmware } from '../packages/conformance/src/firmware.ts';
-const bench = await Bench.start({ engine: 'esp-emu-wasm', firmware: buildFirmware('etb-probe'), wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
+const bench = await Bench.start({ engine: 'esp-emu-wasm', firmware: (await buildFirmware('etb-probe')), wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
 await bench.waitForLine(/^ETB boot/, 3e6);
 let w = performance.now(); let e = bench.now();
 bench.uartWrite('wifi etb-ssid etb-password\n');

@@ -26,6 +26,19 @@ export interface BenchOptions {
   epochMs?: number;
 }
 
+/** The firmware stopped on a fault (panic, abort, exception): emulated time cannot move on. */
+export class FirmwareFault extends Error {
+  readonly report: string;
+  readonly at: Microseconds;
+
+  constructor(report: string, at: Microseconds) {
+    super(`the firmware faulted at ${(at / 1e6).toFixed(3)} s emulated:\n${report}`);
+    this.name = 'FirmwareFault';
+    this.report = report;
+    this.at = at;
+  }
+}
+
 export class BenchTimeout extends Error {
   constructor(what: string, at: Microseconds) {
     super(`${what}: not seen by ${(at / 1e6).toFixed(3)} s emulated`);
@@ -93,12 +106,25 @@ export class Bench {
     this.recording.add({ at: this.now(), kind: 'uart_in', port, text });
   }
 
-  /** Move emulated time on by `us`. */
+  /** Move emulated time on by `us`. Throws FirmwareFault if the firmware faults. */
   async run(us: Microseconds): Promise<void> {
     const until = this.now() + us;
-    while (this.now() < until && !this.engine.faulted()) {
+    while (this.now() < until) {
+      this.throwIfFaulted();
       await this.step(Math.min(this.stepUs, until - this.now()));
     }
+    this.throwIfFaulted();
+  }
+
+  /** A note in the recording from the bench itself, such as a wait that gave up. */
+  note(text: string): void {
+    this.recording.add({ at: this.now(), kind: 'note', text });
+  }
+
+  private throwIfFaulted(): void {
+    if (!this.engine.faulted()) return;
+    const fault = this.recording.of('fault').at(-1);
+    throw new FirmwareFault(fault?.report ?? '(no report)', fault?.at ?? this.now());
   }
 
   /**
@@ -115,7 +141,8 @@ export class Bench {
         const record = records[checked]!;
         if (predicate(record)) return record;
       }
-      if (this.now() >= deadline || this.engine.faulted()) throw new BenchTimeout(what, this.now());
+      this.throwIfFaulted();
+      if (this.now() >= deadline) throw new BenchTimeout(what, this.now());
       await this.step(Math.min(this.stepUs, deadline - this.now()));
     }
   }

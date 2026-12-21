@@ -1,0 +1,147 @@
+"""The bench description: a function decorated with @bench says what is on the bench.
+
+    @bench
+    def device(b):
+        b.board("esp32", firmware=platformio(env="bench"))
+        b.part("button", parts.Button(pin=4))
+        b.part("led", parts.Led(pin=2))
+        b.service("api", services.Https("10.0.2.1"))
+
+pytest gets a fixture of the same name, built fresh for every test.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+import pytest
+
+from .host import Host
+from .parts import Part, Serial
+from .runtime import PhaseError, Run, TestBench
+from .services import TEST_CA, Https
+
+ESP32_PINS = range(0, 40)
+
+
+def platformio(project: str | Path = ".", env: str = "bench") -> dict[str, Any]:
+    """A PlatformIO environment the bench builds once per session and merges into one flash image.
+
+    Before building, the bench writes .esp-test-bench/include/esp_test_bench.h into
+    the project (bench Wi-Fi, test CA); the environment puts it on its include path.
+    """
+    return {"kind": "platformio", "project": str(Path(project).resolve()), "env": env}
+
+
+def image(flash: str | Path, elf: str | Path | None = None, chip: str = "esp32") -> dict[str, Any]:
+    """A ready merged flash image and, for readable fault reports, the app's ELF."""
+    spec: dict[str, Any] = {"kind": "image", "chip": chip, "flash": str(Path(flash).resolve())}
+    if elf:
+        spec["elf"] = str(Path(elf).resolve())
+    return spec
+
+
+class Description:
+    """What a @bench function builds: the board, its parts and services."""
+
+    def __init__(self) -> None:
+        self.chip: str | None = None
+        self.firmware: dict[str, Any] | None = None
+        self.wifi_network: dict[str, str] | None = None
+        self.engine = "esp-emu-wasm"
+        self.models: dict[str, Any] = {"serial": Serial()}
+
+    # --- the calls a @bench function makes
+
+    def board(self, chip: str, firmware: dict[str, Any]) -> None:
+        if self.firmware is not None:
+            raise ValueError("one board per bench for now")
+        self.chip, self.firmware = chip, firmware
+
+    def part(self, name: str, model: Part) -> None:
+        self._name_free(name)
+        for pin in (*model.drives, *model.reads):
+            if pin not in ESP32_PINS:
+                raise ValueError(f"part {name}: the {self.chip or 'esp32'} has no GPIO{pin}")
+        for other_name, other in self.models.items():
+            if isinstance(other, Part) and set(model.drives) & set(other.drives):
+                raise ValueError(f"parts {other_name} and {name} both drive GPIO{sorted(set(model.drives) & set(other.drives))[0]}")
+        self.models[name] = model
+
+    def wifi(self, ssid: str, password: str) -> None:
+        """The bench's access point. The firmware's test build gets it from esp_test_bench.h."""
+        self.wifi_network = {"ssid": ssid, "password": password}
+
+    def service(self, name: str, model: Https) -> None:
+        self._name_free(name)
+        model.name = name
+        self.models[name] = model
+
+    def network(self, internet: bool = False) -> None:
+        if internet:
+            raise NotImplementedError("internet access from the bench is not supported")
+
+    @property
+    def test_ca(self) -> Any:
+        return TEST_CA
+
+    # --- for the runtime
+
+    def _name_free(self, name: str) -> None:
+        if not name.isidentifier() or name.startswith("_"):
+            raise ValueError(f"{name!r} is not usable as bench.<name>")
+        if name in self.models:
+            raise ValueError(f"the bench already has {name!r}")
+
+    def initial_inputs(self) -> dict[int, bool]:
+        levels: dict[int, bool] = {}
+        for model in self.models.values():
+            if isinstance(model, Part):
+                levels.update(model.initial_inputs())
+        return levels
+
+    def start_params(self) -> dict[str, Any]:
+        if self.firmware is None:
+            raise PhaseError("the bench has no board: call b.board(...) in the @bench function")
+        params: dict[str, Any] = {
+            "engine": self.engine,
+            "firmware": self.firmware,
+            "services": [m.spec() for m in self.models.values() if isinstance(m, Https)],
+        }
+        if self.wifi_network:
+            params["wifi"] = self.wifi_network
+        return params
+
+
+def bench(fn: Callable[[Description], None]) -> Any:
+    """Turn a bench description into a pytest fixture of the same name."""
+
+    @pytest.fixture(name=fn.__name__)
+    def fixture(request: pytest.FixtureRequest, bench_host: Host) -> Iterator[TestBench]:
+        description = Description()
+        fn(description)
+        marker = request.node.get_closest_marker("multi_act")
+        reason = None
+        if marker is not None:
+            reason = marker.kwargs.get("reason")
+            if not reason:
+                raise PhaseError('@multi_act needs a reason: @multi_act(reason="...")')
+        run = Run(bench_host, description, reason)
+        try:
+            yield TestBench(run)
+            if not getattr(request.node, "_etb_failed", False):
+                run.finish()
+        finally:
+            if run.booted:
+                bench_host.call("close")
+
+    fixture.__doc__ = fn.__doc__
+    return fixture
+
+
+def multi_act(reason: str) -> Any:
+    """Allow several Act / Assert pairs in one test; the reason shows in the report."""
+    if not reason or not reason.strip():
+        raise PhaseError('@multi_act needs a reason: @multi_act(reason="...")')
+    return pytest.mark.multi_act(reason=reason)

@@ -1,6 +1,6 @@
 import plugin from '@esp-test-bench/engine-esp-emu-wasm';
 import { buildFirmware } from '../packages/conformance/src/firmware.ts';
-const fw = buildFirmware('etb-probe');
+const fw = (await buildFirmware('etb-probe'));
 for (const variant of ['refuse', 'accept-then-reset', 'no-answer']) {
   const engine = await plugin.create({ firmware: fw, wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
   const say = (s: string) => engine.uartWrite(0, new TextEncoder().encode(s + '\n'));

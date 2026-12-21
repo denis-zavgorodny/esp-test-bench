@@ -2,7 +2,7 @@
 import plugin from '@esp-test-bench/engine-esp-emu-wasm';
 import { buildFirmware } from '../packages/conformance/src/firmware.ts';
 
-const engine = await plugin.create({ firmware: buildFirmware('etb-probe'), wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
+const engine = await plugin.create({ firmware: (await buildFirmware('etb-probe')), wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
 const say = (s: string) => { console.log('>>', s); engine.uartWrite(0, new TextEncoder().encode(s + '\n')); };
 let uart = '';
 let gw = '';

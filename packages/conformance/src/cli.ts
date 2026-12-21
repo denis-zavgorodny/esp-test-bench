@@ -6,7 +6,7 @@ import { runSuite } from './suite.ts';
 
 const name = process.argv[2] ?? 'esp-emu-wasm';
 const plugin = await loadEngine(name);
-const firmware = buildFirmware('etb-probe');
+const firmware = await buildFirmware('etb-probe');
 console.log(`conformance: engine ${name}, capabilities ${plugin.capabilities.join(', ')}\n`);
 
 const results = await runSuite(plugin, firmware, (r) => {

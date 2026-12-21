@@ -3,7 +3,7 @@ import plugin from '@esp-test-bench/engine-esp-emu-wasm';
 import { buildFirmware } from '../packages/conformance/src/firmware.ts';
 
 const seconds = Number(process.argv[2] ?? 3);
-const firmware = buildFirmware('etb-probe');
+const firmware = (await buildFirmware('etb-probe'));
 const t0 = performance.now();
 const engine = await plugin.create({ firmware, wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
 console.log(`engine ready in ${(performance.now() - t0).toFixed(0)} ms`);
