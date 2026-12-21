@@ -1,0 +1,209 @@
+/**
+ * Engine conformance suite: the same checks for every engine, on the
+ * etb-probe reference firmware. An engine counts as supported once every
+ * required case passes; `fidelity` cases report how closely it models the
+ * chip, and a failure there is a known gap, not a broken engine.
+ */
+import assert from 'node:assert/strict';
+
+import type { Capability, EnginePlugin, FirmwareImage } from '@esp-test-bench/engine-api';
+import { Bench, lineService, udpService, type BenchRecord, type Service } from '@esp-test-bench/core';
+
+const WIFI = { ssid: 'etb-ssid', password: 'etb-password' };
+const MS = 1000;
+const S = 1_000_000;
+
+/** esp_reset_reason() values the probe prints. */
+const RESET_POWERON = 1;
+const RESET_SW = 3;
+
+export interface ConformanceCase {
+  name: string;
+  requires: Capability[];
+  level: 'required' | 'fidelity';
+  services?: () => Service[];
+  run(bench: Bench): Promise<void>;
+}
+
+async function joinWifi(bench: Bench): Promise<string> {
+  await bench.waitForLine(/^ETB boot /, 3 * S);
+  bench.uartWrite(`wifi ${WIFI.ssid} ${WIFI.password}\n`);
+  const line = await bench.waitForLine(/^ETB wifi /, 25 * S);
+  const match = line.match(/^ETB wifi ip (\S+) gw (\S+)$/);
+  assert.ok(match, `Wi-Fi join failed: ${line}`);
+  return match[2]!;
+}
+
+const uartLines = (records: BenchRecord[]) =>
+  records.flatMap((r) => (r.kind === 'uart' && r.line.startsWith('ETB') ? [r] : []));
+
+export const CASES: ConformanceCase[] = [
+  {
+    name: 'boot: the firmware starts after a power-on reset',
+    requires: [],
+    level: 'required',
+    async run(bench) {
+      const line = await bench.waitForLine(/^ETB boot reason/, 3 * S);
+      assert.equal(line, `ETB boot reason ${RESET_POWERON}`);
+    },
+  },
+  {
+    name: 'uart: a line written to UART0 reaches the firmware',
+    requires: [],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite('echo hello bench\n');
+      assert.equal(await bench.waitForLine(/^ETB echo/, 100 * MS), 'ETB echo hello bench');
+    },
+  },
+  {
+    name: 'gpio: an input level reaches the firmware and its output follows',
+    requires: ['direct_gpio'],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      for (const level of [false, true, false]) {
+        bench.setPin(4, level);
+        await bench.waitForLine(new RegExp(`^ETB in ${level ? 1 : 0}$`), 50 * MS);
+        await bench.run(2 * MS);
+        assert.equal(bench.pinLevel(2), level, `GPIO2 should follow GPIO4 (${level})`);
+      }
+      const edges = bench.recording.of('pin').filter((r) => r.pin === 2 && r.by === 'firmware');
+      assert.ok(edges.length >= 2, 'GPIO2 edges are recorded');
+    },
+  },
+  {
+    name: 'time: 1000 ms of firmware time is 1000 ms of emulated time',
+    requires: ['host_clock'],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      await bench.run(6 * S);
+      const ticks = uartLines(bench.recording.records).filter((r) => r.line.startsWith('ETB tick'));
+      assert.ok(ticks.length >= 5, `expected 5+ ticks, got ${ticks.length}`);
+      for (let i = 1; i < ticks.length; i++) {
+        const gapMs = (ticks[i]!.at - ticks[i - 1]!.at) / MS;
+        assert.ok(Math.abs(gapMs - 1000) <= 2 * bench.stepUs / MS,
+          `tick ${i} came ${gapMs.toFixed(1)} ms after the previous one`);
+      }
+    },
+  },
+  {
+    name: 'network: Wi-Fi join and a TCP exchange with a bench service',
+    requires: ['flow_network'],
+    level: 'required',
+    services: () => [lineService({ name: 'echo', port: 7000, reply: (l) => (l === 'hello' ? 'world' : '?') })],
+    async run(bench) {
+      const gw = await joinWifi(bench);
+      bench.uartWrite(`tcp ${gw} 7000\n`);
+      assert.equal(await bench.waitForLine(/^ETB tcp /, 5 * S), 'ETB tcp reply world');
+      const opens = bench.recording.of('tcp_open');
+      assert.deepEqual(opens.map((o) => [o.port, o.accepted]), [[7000, true]]);
+    },
+  },
+  {
+    name: 'timers: select() with a timeout returns on time',
+    requires: ['flow_network'],
+    level: 'required',
+    async run(bench) {
+      await joinWifi(bench);
+      bench.uartWrite('select 1500\n');
+      const line = await bench.waitForLine(/^ETB select /, 3 * S);
+      const match = line.match(/^ETB select returned 0 after (\d+) ms$/);
+      assert.ok(match, line);
+      assert.ok(Math.abs(Number(match[1]) - 1500) <= 20, line);
+    },
+  },
+  {
+    name: 'network: a UDP datagram and its reply',
+    requires: ['flow_network'],
+    level: 'required',
+    services: () => [udpService({ name: 'pong', port: 9999, reply: () => new TextEncoder().encode('pong') })],
+    async run(bench) {
+      const gw = await joinWifi(bench);
+      bench.uartWrite(`udp ${gw} 9999\n`);
+      assert.equal(await bench.waitForLine(/^ETB udp /, 4 * S), `ETB udp reply pong from ${gw}:9999`);
+    },
+  },
+  {
+    name: 'restart: esp_restart() boots the firmware again',
+    requires: [],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite('restart\n');
+      assert.equal(await bench.waitForLine(/^ETB boot /, 3 * S), `ETB boot reason ${RESET_SW}`);
+      assert.equal(bench.recording.of('restart').length, 1);
+    },
+  },
+  {
+    name: 'fault: abort() is reported as a fault',
+    requires: [],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite('panic\n');
+      await bench.runUntil((r) => r.kind === 'fault', 1 * S, 'fault');
+      assert.ok(bench.engine.faulted());
+    },
+  },
+  {
+    // esp-emu 1.6.0: its NAT completes the handshake before the bench answers,
+    // and after a refusal the guest's lwIP never returns from the exchange.
+    name: 'fidelity: a connection with no service behind it fails',
+    requires: ['flow_network'],
+    level: 'fidelity',
+    async run(bench) {
+      const gw = await joinWifi(bench);
+      bench.uartWrite(`tcp ${gw} 7001\n`);
+      assert.match(await bench.waitForLine(/^ETB tcp /, 6 * S), /^ETB tcp error /);
+    },
+  },
+  {
+    name: 'fidelity: INPUT_PULLDOWN reads low on an undriven pin',
+    requires: [],
+    level: 'fidelity',
+    async run(bench) {
+      const line = await bench.waitForLine(/^ETB in /, 3 * S);
+      assert.equal(line, 'ETB in 0');
+    },
+  },
+];
+
+export interface CaseResult {
+  name: string;
+  level: ConformanceCase['level'];
+  outcome: 'pass' | 'fail' | 'skip';
+  detail?: string;
+  emulatedS?: number;
+  wallS?: number;
+}
+
+export async function runSuite(plugin: EnginePlugin, firmware: FirmwareImage,
+  onResult: (r: CaseResult) => void = () => {}): Promise<CaseResult[]> {
+  const results: CaseResult[] = [];
+  for (const c of CASES) {
+    const missing = c.requires.filter((cap) => !plugin.capabilities.includes(cap));
+    let result: CaseResult;
+    if (missing.length) {
+      result = { name: c.name, level: c.level, outcome: 'skip', detail: `needs ${missing.join(', ')}` };
+    } else {
+      const bench = await Bench.start({ engine: plugin, firmware, wifi: WIFI, services: c.services?.() });
+      const wall = performance.now();
+      try {
+        await c.run(bench);
+        result = { name: c.name, level: c.level, outcome: 'pass' };
+      } catch (error) {
+        result = { name: c.name, level: c.level, outcome: 'fail',
+          detail: error instanceof Error ? error.message : String(error) };
+      }
+      result.emulatedS = bench.now() / S;
+      result.wallS = (performance.now() - wall) / 1000;
+      await bench.close();
+    }
+    results.push(result);
+    onResult(result);
+  }
+  return results;
+}

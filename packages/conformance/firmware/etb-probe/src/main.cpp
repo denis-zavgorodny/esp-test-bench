@@ -1,0 +1,148 @@
+// etb-probe: reference firmware for the esp-test-bench engine conformance suite.
+//
+// Every line it prints starts with "ETB " so the suite can tell its output
+// from the ROM and the framework. Commands arrive as lines on UART0:
+//
+//   echo <text>          ETB echo <text>
+//   wifi <ssid> <pass>   joins the network; ETB wifi ip <a.b.c.d> gw <a.b.c.d>
+//   tcp <ip> <port>      sends "hello\n", prints the first reply line:
+//                        ETB tcp reply <line> | ETB tcp error <what>
+//   udp <ip> <port>      sends "ping" from port 40000, prints the reply:
+//                        ETB udp reply <text> from <ip>:<port> | ETB udp timeout
+//   select <ms>          select() on an idle UDP socket with a timeout:
+//                        ETB select returned <n> after <ms> ms
+//   restart              ESP.restart()
+//   panic                abort(), a fault the engine should report
+//
+// Without commands it reports:
+//   ETB boot reason <n>  once, after reset
+//   ETB tick <millis>    every 1000 ms by millis()
+//   ETB in <0|1>         when GPIO4 changes; GPIO2 follows GPIO4
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <esp_system.h>
+#include <lwip/sockets.h>
+
+static const int IN_PIN = 4;
+static const int OUT_PIN = 2;
+
+static String line;
+static unsigned long nextTick = 0;
+static int lastIn = -1;
+
+static void handle(const String &cmd) {
+    if (cmd.startsWith("echo ")) {
+        Serial.printf("ETB echo %s\n", cmd.substring(5).c_str());
+    } else if (cmd.startsWith("wifi ")) {
+        const int sp = cmd.indexOf(' ', 5);
+        const String ssid = cmd.substring(5, sp);
+        const String pass = sp > 0 ? cmd.substring(sp + 1) : "";
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(ssid.c_str(), pass.c_str());
+        const unsigned long start = millis();
+        while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(50);
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.printf("ETB wifi ip %s gw %s\n", WiFi.localIP().toString().c_str(),
+                          WiFi.gatewayIP().toString().c_str());
+        } else {
+            Serial.printf("ETB wifi error status %d\n", static_cast<int>(WiFi.status()));
+        }
+    } else if (cmd.startsWith("tcp ")) {
+        const int sp = cmd.indexOf(' ', 4);
+        IPAddress ip;
+        ip.fromString(cmd.substring(4, sp));
+        const int port = cmd.substring(sp + 1).toInt();
+        WiFiClient client;
+        if (!client.connect(ip, port, 5000)) {
+            Serial.println("ETB tcp error connect");
+            return;
+        }
+        client.print("hello\n");
+        client.setTimeout(5000);
+        const String reply = client.readStringUntil('\n');
+        client.stop();
+        if (reply.length()) Serial.printf("ETB tcp reply %s\n", reply.c_str());
+        else Serial.println("ETB tcp error timeout");
+    } else if (cmd.startsWith("udp ")) {
+        const int sp = cmd.indexOf(' ', 4);
+        IPAddress ip;
+        ip.fromString(cmd.substring(4, sp));
+        const int port = cmd.substring(sp + 1).toInt();
+        WiFiUDP udp;
+        udp.begin(40000);
+        udp.beginPacket(ip, port);
+        udp.print("ping");
+        udp.endPacket();
+        const unsigned long start = millis();
+        while (millis() - start < 3000) {
+            const int size = udp.parsePacket();
+            if (size > 0) {
+                char buf[64] = {0};
+                udp.read(buf, sizeof(buf) - 1);
+                Serial.printf("ETB udp reply %s from %s:%u\n", buf,
+                              udp.remoteIP().toString().c_str(), udp.remotePort());
+                udp.stop();
+                return;
+            }
+            delay(10);
+        }
+        udp.stop();
+        Serial.println("ETB udp timeout");
+    } else if (cmd.startsWith("select ")) {
+        const long timeoutMs = cmd.substring(7).toInt();
+        const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+        fd_set readSet;
+        FD_ZERO(&readSet);
+        FD_SET(fd, &readSet);
+        struct timeval tv = {timeoutMs / 1000, (timeoutMs % 1000) * 1000};
+        const unsigned long start = millis();
+        const int res = select(fd + 1, &readSet, nullptr, nullptr, &tv);
+        Serial.printf("ETB select returned %d after %lu ms\n", res, millis() - start);
+        close(fd);
+    } else if (cmd == "restart") {
+        Serial.println("ETB restarting");
+        Serial.flush();
+        ESP.restart();
+    } else if (cmd == "panic") {
+        Serial.println("ETB panicking");
+        Serial.flush();
+        abort();
+    } else {
+        Serial.printf("ETB unknown %s\n", cmd.c_str());
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    pinMode(IN_PIN, INPUT_PULLDOWN);
+    pinMode(OUT_PIN, OUTPUT);
+    Serial.printf("ETB boot reason %d\n", static_cast<int>(esp_reset_reason()));
+    nextTick = millis() + 1000;
+}
+
+void loop() {
+    const int in = digitalRead(IN_PIN);
+    if (in != lastIn) {
+        lastIn = in;
+        digitalWrite(OUT_PIN, in);
+        Serial.printf("ETB in %d\n", in);
+    }
+    const unsigned long now = millis();
+    if (static_cast<long>(now - nextTick) >= 0) {
+        Serial.printf("ETB tick %lu\n", now);
+        nextTick += 1000;
+    }
+    while (Serial.available()) {
+        const char c = static_cast<char>(Serial.read());
+        if (c == '\n') {
+            line.trim();
+            if (line.length()) handle(line);
+            line = "";
+        } else {
+            line += c;
+        }
+    }
+    delay(1);
+}

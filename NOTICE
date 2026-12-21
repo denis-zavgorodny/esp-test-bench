@@ -1,0 +1,9 @@
+esp-test-bench
+Copyright 2026 The esp-test-bench authors
+
+This product is not affiliated with or endorsed by Espressif Systems.
+"ESP32" and "ESP-IDF" are trademarks of Espressif Systems.
+
+The esp-emu-wasm engine downloads esp-emu (https://github.com/espressif/esp-emulator),
+Copyright Espressif Systems (Shanghai) CO LTD, licensed under the Apache License 2.0.
+Its LICENSE file is kept next to the downloaded files.

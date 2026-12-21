@@ -1,0 +1,20 @@
+import { Bench } from '@esp-test-bench/core';
+import { buildFirmware } from '../packages/conformance/src/firmware.ts';
+const bench = await Bench.start({ engine: 'esp-emu-wasm', firmware: buildFirmware('etb-probe'), wifi: { ssid: 'etb-ssid', password: 'etb-password' } });
+await bench.waitForLine(/^ETB boot/, 3e6);
+let w = performance.now(); let e = bench.now();
+bench.uartWrite('wifi etb-ssid etb-password\n');
+const l = await bench.waitForLine(/^ETB wifi/, 25e6);
+console.log(l, `join: ${((bench.now()-e)/1e6).toFixed(2)} s emulated, ${((performance.now()-w)/1000).toFixed(2)} s wall`);
+const gw = l.split(' ').at(-1);
+const from = bench.recording.records.length;
+w = performance.now(); e = bench.now();
+bench.uartWrite(`tcp ${gw} 7001\n`);
+try { console.log(await bench.waitForLine(/^ETB tcp/, 45e6)); } catch (err) { console.log(String(err)); }
+console.log(`tcp: ${((bench.now()-e)/1e6).toFixed(2)} s emulated, ${((performance.now()-w)/1000).toFixed(2)} s wall`);
+const counts: Record<string, number> = {};
+for (const r of bench.recording.records.slice(from)) counts[r.kind] = (counts[r.kind] ?? 0) + 1;
+console.log(counts);
+for (const r of bench.recording.records.slice(from)) if (r.kind !== 'uart' || r.line.startsWith('ETB')) if (r.kind !== 'engine_log') console.log((r.at/1e3).toFixed(1), JSON.stringify(r).slice(0, 160));
+for (const r of bench.recording.of('engine_log').slice(-8)) console.log('log', r.text.slice(0, 160));
+await bench.close();

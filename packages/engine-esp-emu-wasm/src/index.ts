@@ -1,0 +1,296 @@
+/**
+ * Engine plugin: the WebAssembly build of Espressif's esp-emu, run inside
+ * the Node.js process. Offers every capability of the contract: the bench
+ * owns the clock, drives pins directly and carries network flows itself.
+ *
+ * Nothing of esp-emu leaves this package: the rest of esp-test-bench sees
+ * only the types of @esp-test-bench/engine-api.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { DEFAULT_EPOCH_MS } from '@esp-test-bench/engine-api';
+import type {
+  DirectGpio, Engine, EngineEvent, EngineOptions, EnginePlugin, FlowNetwork, HostClock,
+  Microseconds, NetEvent, Pin,
+} from '@esp-test-bench/engine-api';
+
+import { ESP_EMU_VERSION, espEmuPackageDir } from './fetch.ts';
+
+/** The part of esp-emu's wasm-bindgen API this adapter uses. */
+interface WasmEmulator {
+  load_default_rom(): void;
+  set_wifi_config(ssid: string, password: string): void;
+  load_firmware(data: Uint8Array): void;
+  load_app_elf(data: Uint8Array): void;
+  net_enable(on: boolean): void;
+  run_until(cycles: number): string;
+  cycles_per_us(): number;
+  emulated_us(): number;
+  faulted(): boolean;
+  fault_report(): string;
+  needs_restart(): boolean;
+  restart(): void;
+  gpio_set_input(pin: number, high: boolean): void;
+  gpio_state(): Uint32Array;
+  uart_input(data: Uint8Array): void;
+  net_event_drain(): Uint8Array;
+  net_tcp_opened(id: number, ok: boolean): void;
+  net_tcp_send(id: number, data: Uint8Array): void;
+  net_tcp_close(id: number, abort: boolean): void;
+  net_udp_send(guestPort: number, srcIp: Uint8Array, srcPort: number, data: Uint8Array): void;
+  free(): void;
+}
+
+interface EspEmuModule {
+  initSync(options: { module: Uint8Array | WebAssembly.Module }): unknown;
+  WasmEmulator: new (chip: string) => WasmEmulator;
+}
+
+const CHIPS = ['esp32'] as const;
+/** GPIO 6-11 of the classic ESP32 wire the SPI flash; they are not the firmware's pins. */
+const FLASH_PINS = new Set([6, 7, 8, 9, 10, 11]);
+const NET_TCP_OPEN = 1;
+const NET_TCP_DATA = 2;
+const NET_TCP_CLOSE = 3;
+const NET_UDP = 4;
+
+let compiled: Promise<{ dir: string; module: WebAssembly.Module }> | undefined;
+let instances = 0;
+
+/**
+ * A fresh esp-emu instance for every engine. The glue keeps the WASM
+ * instance in module scope, and instances that shared one were seen to run
+ * differently from a fresh one, so each engine imports its own copy of the
+ * glue. The WASM is compiled only once.
+ */
+async function loadModule(): Promise<EspEmuModule> {
+  compiled ??= (async () => {
+    const dir = await espEmuPackageDir();
+    return { dir, module: await WebAssembly.compile(readFileSync(join(dir, 'esp_emu_bg.wasm'))) };
+  })();
+  const { dir, module } = await compiled;
+  const url = `${pathToFileURL(join(dir, 'esp_emu.js')).href}?instance=${++instances}`;
+  const mod = (await import(url)) as EspEmuModule;
+  mod.initSync({ module });
+  return mod;
+}
+
+type LogLevel = 'info' | 'warn' | 'error';
+
+/**
+ * Run `fn` inside esp-emu's view of the host:
+ * - console.log/warn/error are captured: esp-emu's glue prints its
+ *   diagnostics there, and they belong in the recording, not on the terminal;
+ * - Date.now(), the only host clock the glue reads, returns `now()`, so the
+ *   host's real time never leaks into a run.
+ */
+function inEngineHost<T>(now: () => number, fn: () => T): { value: T; logs: Array<[LogLevel, string]> } {
+  const logs: Array<[LogLevel, string]> = [];
+  const saved = { log: console.log, warn: console.warn, error: console.error };
+  const savedNow = Date.now;
+  Date.now = now;
+  const grab = (level: LogLevel) => (...args: unknown[]) => {
+    logs.push([level, args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')]);
+  };
+  console.log = grab('info');
+  console.warn = grab('warn');
+  console.error = grab('error');
+  try {
+    return { value: fn(), logs };
+  } finally {
+    Object.assign(console, saved);
+    Date.now = savedNow;
+  }
+}
+
+function ipString(bytes: Uint8Array): string {
+  return Array.from(bytes).join('.');
+}
+
+function ipBytes(ip: string): Uint8Array {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    throw new Error(`not an IPv4 address: ${ip}`);
+  }
+  return Uint8Array.from(parts);
+}
+
+/** Parse esp-emu's `[u32 len LE][u8 type][body]...` network event stream. */
+export function parseNetEvents(buf: Uint8Array, at: Microseconds): NetEvent[] {
+  const events: NetEvent[] = [];
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  for (let off = 0; off + 5 <= buf.length;) {
+    const len = dv.getUint32(off, true);
+    const type = buf[off + 4];
+    const body = buf.subarray(off + 5, off + 4 + len);
+    const bdv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    off += 4 + len;
+    if (type === NET_TCP_OPEN) {
+      events.push({ kind: 'tcp_open', at, flow: bdv.getUint32(0, true),
+        ip: ipString(body.subarray(4, 8)), port: bdv.getUint16(8, true) });
+    } else if (type === NET_TCP_DATA) {
+      events.push({ kind: 'tcp_data', at, flow: bdv.getUint32(0, true), data: body.slice(4) });
+    } else if (type === NET_TCP_CLOSE) {
+      events.push({ kind: 'tcp_close', at, flow: bdv.getUint32(0, true), reset: body[4] === 1 });
+    } else if (type === NET_UDP) {
+      events.push(parseUdp(body, at));
+    }
+  }
+  return events;
+}
+
+/** UDP_DATA body: [u16 guest src port][4 dst ip][u16 dst port][payload], LE. */
+function parseUdp(body: Uint8Array, at: Microseconds): NetEvent {
+  const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+  return { kind: 'udp', at, srcPort: dv.getUint16(0, true), ip: ipString(body.subarray(2, 6)),
+    port: dv.getUint16(6, true), data: body.slice(8) };
+}
+
+class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
+  readonly info = { name: 'esp-emu-wasm', version: ESP_EMU_VERSION, chips: CHIPS };
+  readonly clock: HostClock = this;
+  readonly gpio: DirectGpio = this;
+  readonly net: FlowNetwork = this;
+
+  private readonly emu: WasmEmulator;
+  /** Diagnostics printed while the engine was created, reported with the first step. */
+  private pendingLogs: Array<[LogLevel, string]>;
+  private faultReported = false;
+  private disposed = false;
+  /** Output level of every pin the firmware drives, as last reported. */
+  private outputs = new Map<Pin, boolean>();
+
+  private readonly epochMs: number;
+
+  constructor(emu: WasmEmulator, startupLogs: Array<[LogLevel, string]>, epochMs: number) {
+    this.emu = emu;
+    this.pendingLogs = startupLogs;
+    this.epochMs = epochMs;
+  }
+
+  now(): Microseconds {
+    return this.emu.emulated_us();
+  }
+
+  faulted(): boolean {
+    return this.emu.faulted();
+  }
+
+  advance(us: Microseconds): EngineEvent[] {
+    const { value: events, logs } = inEngineHost(
+      () => this.epochMs + Math.floor(this.emu.emulated_us() / 1000), () => this.step(us));
+    const at = this.emu.emulated_us();
+    const all = [...this.pendingLogs, ...logs];
+    this.pendingLogs = [];
+    return all.length
+      ? [...all.map(([level, text]): EngineEvent => ({ kind: 'log', at, level, text: text.trimEnd() })), ...events]
+      : events;
+  }
+
+  private step(us: Microseconds): EngineEvent[] {
+    const events: EngineEvent[] = [];
+    if (this.emu.faulted()) return events;
+
+    const target = this.emu.emulated_us() + us;
+    // run_until counts cycles; the firmware may change the CPU clock part-way,
+    // so run again for whatever emulated time is still missing.
+    for (let i = 0; i < 16 && this.emu.emulated_us() < target && !this.emu.faulted(); i++) {
+      const remaining = target - this.emu.emulated_us();
+      const cycles = Math.max(1, Math.round(this.emu.cycles_per_us() * remaining));
+      const uart = this.emu.run_until(cycles);
+      if (uart) events.push({ kind: 'uart', at: this.emu.emulated_us(), port: 0, data: uart });
+      if (this.emu.needs_restart()) {
+        this.emu.restart();
+        events.push({ kind: 'restart', at: this.emu.emulated_us(), reason: 'software' });
+      }
+    }
+
+    const at = this.emu.emulated_us();
+    this.collectPinChanges(at, events);
+    events.push(...parseNetEvents(this.emu.net_event_drain(), at));
+
+    if (this.emu.faulted() && !this.faultReported) {
+      this.faultReported = true;
+      events.push({ kind: 'fault', at, report: this.emu.fault_report() });
+    }
+    return events;
+  }
+
+  private collectPinChanges(at: Microseconds, events: EngineEvent[]): void {
+    const [outLo = 0, outHi = 0, enLo = 0, enHi = 0] = this.emu.gpio_state();
+    const next = new Map<Pin, boolean>();
+    for (let pin = 0; pin < 40; pin++) {
+      const word = pin < 32 ? 0 : 1;
+      const bit = pin % 32;
+      const enabled = (((word ? enHi : enLo) >>> bit) & 1) === 1;
+      if (!enabled || FLASH_PINS.has(pin)) continue;
+      const level = (((word ? outHi : outLo) >>> bit) & 1) === 1;
+      next.set(pin, level);
+      if (this.outputs.get(pin) !== level) events.push({ kind: 'pin', at, pin, level });
+    }
+    this.outputs = next;
+  }
+
+  setInput(pin: Pin, level: boolean): void {
+    this.emu.gpio_set_input(pin, level);
+  }
+
+  output(pin: Pin): boolean | undefined {
+    return this.outputs.get(pin);
+  }
+
+  uartWrite(port: number, data: Uint8Array): void {
+    if (port !== 0) throw new Error(`esp-emu-wasm: UART${port} input is not supported`);
+    this.emu.uart_input(data);
+  }
+
+  accept(flow: number, ok: boolean): void {
+    this.emu.net_tcp_opened(flow, ok);
+  }
+
+  send(flow: number, data: Uint8Array): void {
+    this.emu.net_tcp_send(flow, data);
+  }
+
+  close(flow: number, reset: boolean): void {
+    this.emu.net_tcp_close(flow, reset);
+  }
+
+  sendUdp(port: number, ip: string, srcPort: number, data: Uint8Array): void {
+    this.emu.net_udp_send(port, ipBytes(ip), srcPort, data);
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.emu.free();
+  }
+}
+
+const plugin: EnginePlugin = {
+  name: 'esp-emu-wasm',
+  capabilities: ['host_clock', 'direct_gpio', 'flow_network'],
+
+  async create(options: EngineOptions): Promise<Engine> {
+    const { firmware, wifi } = options;
+    const epochMs = options.epochMs ?? DEFAULT_EPOCH_MS;
+    if (!(CHIPS as readonly string[]).includes(firmware.chip)) {
+      throw new Error(`esp-emu-wasm adapter supports ${CHIPS.join(', ')}, not ${firmware.chip}`);
+    }
+    const mod = await loadModule();
+    const { value: emu, logs } = inEngineHost(() => epochMs, () => {
+      const emu = new mod.WasmEmulator(firmware.chip);
+      emu.load_default_rom();
+      if (wifi) emu.set_wifi_config(wifi.ssid, wifi.password);
+      emu.load_firmware(firmware.flash);
+      if (firmware.elf) emu.load_app_elf(firmware.elf);
+      emu.net_enable(true);
+      return emu;
+    });
+    return new EspEmuWasmEngine(emu, logs, epochMs);
+  },
+};
+
+export default plugin;

@@ -1,0 +1,98 @@
+/**
+ * The recording: everything that happened on the bench, on the emulated-time
+ * axis. Its format belongs to esp-test-bench, not to any engine; matchers,
+ * reports and BDD steps read only this.
+ */
+import type { Microseconds, Pin } from '@esp-test-bench/engine-api';
+
+export type BenchRecord =
+  | { at: Microseconds; kind: 'uart'; port: number; line: string }
+  | { at: Microseconds; kind: 'pin'; pin: Pin; level: boolean; by: 'firmware' | 'bench' }
+  | { at: Microseconds; kind: 'uart_in'; port: number; text: string }
+  | { at: Microseconds; kind: 'restart'; reason: string }
+  | { at: Microseconds; kind: 'fault'; report: string }
+  | { at: Microseconds; kind: 'engine_log'; level: string; text: string }
+  | { at: Microseconds; kind: 'tcp_open'; flow: number; ip: string; port: number; accepted: boolean }
+  | { at: Microseconds; kind: 'tcp_close'; flow: number; by: 'firmware' | 'bench'; reset: boolean }
+  | { at: Microseconds; kind: 'udp'; ip: string; port: number; bytes: number }
+  | { at: Microseconds; kind: 'http_request'; service: string; method: string; path: string;
+      headers: Record<string, string>; body: string }
+  | { at: Microseconds; kind: 'phase'; phase: string };
+
+export type RecordKind = BenchRecord['kind'];
+export type RecordOf<K extends RecordKind> = Extract<BenchRecord, { kind: K }>;
+
+export class Recording {
+  readonly records: BenchRecord[] = [];
+
+  add(record: BenchRecord): void {
+    this.records.push(record);
+  }
+
+  of<K extends RecordKind>(kind: K): RecordOf<K>[] {
+    return this.records.filter((r): r is RecordOf<K> => r.kind === kind);
+  }
+
+  /** Records from `from` on, by emulated time. */
+  since(from: Microseconds): BenchRecord[] {
+    return this.records.filter((r) => r.at >= from);
+  }
+
+  /** Records that describe the firmware's behaviour: engine diagnostics left out. */
+  behaviour(): BenchRecord[] {
+    return this.records.filter((r) => r.kind !== 'engine_log');
+  }
+
+  /**
+   * Whether two runs behaved the same: the same records in the same order,
+   * each at most `toleranceUs` apart in time.
+   *
+   * Runs are not identical to the microsecond: a TLS handshake takes a few
+   * milliseconds more or less each time, because the server's ECDHE key is
+   * random and the firmware's computation depends on it.
+   */
+  compare(other: Recording, toleranceUs: Microseconds,
+    normalize: (r: BenchRecord) => BenchRecord = maskLogTimestamps): RecordingComparison {
+    const a = this.behaviour().map(normalize);
+    const b = other.behaviour().map(normalize);
+    let maxDriftUs = 0;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i];
+      const y = b[i];
+      if (!x || !y) {
+        return { same: false, maxDriftUs, index: i, reason: `one run has ${a.length} records, the other ${b.length}`,
+          left: x, right: y };
+      }
+      const { at: atX, ...restX } = x;
+      const { at: atY, ...restY } = y;
+      if (JSON.stringify(restX) !== JSON.stringify(restY)) {
+        return { same: false, maxDriftUs, index: i, reason: 'different records', left: x, right: y };
+      }
+      const drift = Math.abs(atX - atY);
+      maxDriftUs = Math.max(maxDriftUs, drift);
+      if (drift > toleranceUs) {
+        return { same: false, maxDriftUs, index: i,
+          reason: `${(drift / 1000).toFixed(3)} ms apart, tolerance ${(toleranceUs / 1000).toFixed(3)} ms`,
+          left: x, right: y };
+      }
+    }
+    return { same: true, maxDriftUs };
+  }
+}
+
+/**
+ * The firmware's own log timestamps move with the run's timing, so they are
+ * masked before two runs are compared: ESP-IDF's "I (1555) tag:" and the
+ * "[      1555]" style. Pass `(r) => r` to compare them as printed.
+ */
+export function maskLogTimestamps(record: BenchRecord): BenchRecord {
+  if (record.kind !== 'uart') return record;
+  const line = record.line
+    .replace(/^([EWIDV]) \(\d+\)/, '$1 (#)')
+    .replace(/^\[\s*\d+\]/, '[#]');
+  return line === record.line ? record : { ...record, line };
+}
+
+export type RecordingComparison =
+  | { same: true; maxDriftUs: Microseconds }
+  | { same: false; maxDriftUs: Microseconds; index: number; reason: string; left?: BenchRecord; right?: BenchRecord };

@@ -1,0 +1,13 @@
+node_modules/
+.cache/
+*.log
+# PlatformIO build output of the reference firmware
+packages/conformance/firmware/*/.pio/
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+
+# IDE
+.idea/
+.vscode/

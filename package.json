@@ -1,0 +1,23 @@
+{
+  "name": "esp-test-bench-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/engine-api",
+    "packages/engine-esp-emu-wasm",
+    "packages/core",
+    "packages/conformance"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"packages/*/test/**/*.test.ts\"",
+    "conformance": "node packages/conformance/src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}
