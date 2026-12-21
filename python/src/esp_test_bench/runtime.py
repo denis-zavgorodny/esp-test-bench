@@ -89,6 +89,8 @@ class Run:
             raise PhaseError(f"{phase} cannot come after {last}")
         self.seen.append(phase)
         self.current = phase
+        if self.booted:
+            self.host.call("phase", name=phase)
         if phase == "act":
             self.need_boot("act")
             self.act_start_us = self.now_us()
@@ -228,6 +230,7 @@ class Given(PhaseObject):
         if chip and result.get("chip") and result["chip"] != chip:
             raise ArrangeError(f"the bench declares board {chip!r}, the firmware is built for {result['chip']!r}")
         run.booted = True
+        run.host.call("phase", name="arrange")
         for pin, level in run.description.initial_inputs().items():
             run.set_pin(pin, level)
         if until is not None:

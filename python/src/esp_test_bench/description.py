@@ -117,7 +117,6 @@ class Description:
 def bench(fn: Callable[[Description], None]) -> Any:
     """Turn a bench description into a pytest fixture of the same name."""
 
-    @pytest.fixture(name=fn.__name__)
     def fixture(request: pytest.FixtureRequest, bench_host: Host) -> Iterator[TestBench]:
         description = Description()
         fn(description)
@@ -136,8 +135,9 @@ def bench(fn: Callable[[Description], None]) -> Any:
             if run.booted:
                 bench_host.call("close")
 
+    fixture._etb_bench = True  # type: ignore[attr-defined]  # for the plugin's source checks
     fixture.__doc__ = fn.__doc__
-    return fixture
+    return pytest.fixture(name=fn.__name__)(fixture)
 
 
 def multi_act(reason: str) -> Any:
