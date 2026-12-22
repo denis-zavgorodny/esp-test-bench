@@ -20,7 +20,7 @@ import pytest
 from .host import Host
 from .parts import Part, Serial
 from .runtime import PhaseError, Run, TestBench
-from .services import TEST_CA, Https
+from .services import FOREIGN_CA, TEST_CA, Https
 
 ESP32_PINS = range(0, 40)
 
@@ -85,6 +85,11 @@ class Description:
     @property
     def test_ca(self) -> Any:
         return TEST_CA
+
+    @property
+    def foreign_ca(self) -> Any:
+        """A CA the firmware does not trust, for services it must refuse."""
+        return FOREIGN_CA
 
     # --- for the runtime
 

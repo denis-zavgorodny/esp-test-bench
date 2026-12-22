@@ -71,3 +71,17 @@ def test_a_report_that_fails_twice_is_given_up(device):
     with device.assert_() as then:
         then.api.gaps("/presses").approx(["2s"], tolerance="0.5s")  # two tries: 1 s wait + TLS
         then.serial.contains("report count=1 given up")
+
+
+def test_a_server_with_an_untrusted_certificate_gets_nothing(device_with_untrusted_server):
+    with device_with_untrusted_server.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device_with_untrusted_server.act() as when:
+        when.button.click("200ms")
+        when.run_for("3s")
+
+    with device_with_untrusted_server.assert_() as then:
+        then.api.tls_refused()
+        then.api.never("POST", "/presses")

@@ -48,6 +48,8 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
         return f"{record['service']:<9} {record['method']} {record['path']} {body}"
     if kind == "tcp_open" and not record.get("accepted", True):
         return f"network   refused TCP to {record['ip']}:{record['port']} (no service there)"
+    if kind == "tls_handshake_failed":
+        return f"{record['service']:<9} TLS handshake broken off ({record['reason']})"
     if kind == "note":
         return f"note      {record['text']}"
     if kind == "restart":

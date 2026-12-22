@@ -95,7 +95,18 @@ export function httpService(options: HttpServiceOptions): TcpService {
     connect(socket, ctx) {
       context = ctx;
       const stream = secureContext ? new TLSSocket(socket, { isServer: true, secureContext }) : socket;
-      if (stream instanceof TLSSocket) stream.on('error', () => socket.destroy());
+      if (stream instanceof TLSSocket) {
+        let secure = false;
+        stream.once('secure', () => { secure = true; });
+        stream.on('error', (error: NodeJS.ErrnoException) => {
+          // A handshake the firmware broke off, such as for an untrusted certificate.
+          if (!secure) {
+            ctx.record({ at: ctx.now(), kind: 'tls_handshake_failed', service: options.name,
+              reason: error.code ?? error.message });
+          }
+          socket.destroy();
+        });
+      }
       server.emit('connection', stream);
     },
   };
