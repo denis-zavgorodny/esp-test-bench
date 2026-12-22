@@ -75,25 +75,25 @@ You need Python 3.10+, [Node.js](https://nodejs.org) 22.18 or newer, and
 [esp-emu](https://github.com/espressif/esp-emulator), is downloaded on first
 use and checked against a pinned SHA-256.
 
+In your PlatformIO project:
+
 ```sh
 pip install "esp-test-bench[parallel]"
+esp-test-bench init --ci
+pytest -n auto tests
 ```
 
-**1. A test build of your firmware.** Add an environment to
-`platformio.ini`:
+**1. `init` sets the project up.** It adds a test build, `[env:bench]`,
+that extends your ESP32 environment; puts `.esp-test-bench/` in
+`.gitignore` (it holds test-only keys); writes `tests/conftest.py` with the
+bench and a first test, `tests/test_boot.py`: the firmware boots and keeps
+running; and with `--ci`, a GitHub Actions workflow. It never overwrites a
+file, and `--dry-run` shows what it would change.
 
-```ini
-[env:bench]
-extends = env:esp32dev
-build_flags =
-    -D BENCH_BUILD
-    -I .esp-test-bench/include
-    -D REPORT_URL=\"https://10.0.2.1/readings\"
-```
-
-Before it builds, the bench writes `.esp-test-bench/include/esp_test_bench.h`
-with its Wi-Fi network and a test CA that signs the certificates of its
-servers. Take them from there in the test build:
+**2. Give the firmware the bench's network.** Before it builds `[env:bench]`,
+the bench writes `.esp-test-bench/include/esp_test_bench.h` with its Wi-Fi
+network and a test CA that signs the certificates of its servers. Take them
+from there in the test build:
 
 ```cpp
 #ifdef BENCH_BUILD
@@ -106,9 +106,17 @@ static const char *const ROOT_CA = ETB_CA_PEM;
 #endif
 ```
 
-Add `.esp-test-bench/` to `.gitignore`: it holds test-only keys.
+and point its servers at the bench by IPv4 address in `[env:bench]`:
 
-**2. Describe the bench** in `tests/conftest.py`: the board, what is wired
+```ini
+build_flags =
+    ${env:esp32dev.build_flags}
+    -D BENCH_BUILD
+    -I .esp-test-bench/include
+    -D REPORT_URL=\"https://10.0.2.1/readings\"
+```
+
+**3. Describe the bench** in `tests/conftest.py`: the board, what is wired
 to it, and the servers on its network.
 
 ```python
@@ -127,7 +135,7 @@ def device(b):
     b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
 ```
 
-**3. Write a test** in `tests/test_*.py`, and run `pytest -n auto tests`.
+**4. Write a test** in `tests/test_*.py`, and run `pytest -n auto tests`.
 
 ```python
 def test_a_press_is_reported_with_its_count(device):

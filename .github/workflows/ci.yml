@@ -175,6 +175,16 @@ jobs:
           done
           exit $status
 
+      - name: esp-test-bench init on a fresh project, from the wheel
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          mkdir "$RUNNER_TEMP/fresh" && cd "$RUNNER_TEMP/fresh"
+          cp -R "$GITHUB_WORKSPACE/examples/blink/src" .
+          printf '[env:esp32dev]\nplatform = espressif32@6.9.0\nboard = esp32dev\nframework = arduino\n' > platformio.ini
+          PATH="$BIN:$PATH" esp-test-bench init --ci
+          test -f .github/workflows/esp-test-bench.yml
+          PATH="$BIN:$PATH" "$BIN/python" -m pytest -v -n auto tests
+
       - name: npm, from the tarballs
         run: |
           mkdir "$RUNNER_TEMP/npm-project" && cd "$RUNNER_TEMP/npm-project"
