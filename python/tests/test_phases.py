@@ -9,11 +9,19 @@ from esp_test_bench.runtime import Run, TestBench
 
 
 class FakeHost:
+    """Records happen when emulated time reaches them; phase marks go in after them,
+    as on the real host."""
+
     def __init__(self, records=(), timeout=False):
         self.calls = []
-        self.records = list(records)
+        self.pending = sorted(records, key=lambda r: r["at"])
+        self.log = []
         self.timeout = timeout
         self.now = 0
+
+    def _happen(self):
+        while self.pending and self.pending[0]["at"] <= self.now:
+            self.log.append(self.pending.pop(0))
 
     def call(self, method, **params):
         self.calls.append((method, params))
@@ -21,12 +29,17 @@ class FakeHost:
             return self.now
         if method == "run":
             self.now += params["us"]
+            self._happen()
+        if method == "phase":
+            self._happen()
+            self.log.append({"at": self.now, "kind": "phase", "phase": params["name"]})
         if method == "run_until":
             if self.timeout:
                 raise BenchTimeout("not seen", "BenchTimeout")
             return {}
         if method == "recording":
-            return self.records
+            self._happen()
+            return self.log
         if method == "start":
             return {"chip": "esp32"}
         return None
@@ -99,11 +112,11 @@ def test_act_needs_a_booted_board():
 
 
 def test_a_second_act_needs_multi_act_with_a_reason():
-    bench, _, _ = make([request(0)])
+    bench, _, _ = make([request(500_000)])
     with bench.arrange() as given:
         given.boot()
-    with bench.act():
-        pass
+    with bench.act() as when:
+        when.run_for("1s")
     with bench.assert_() as then:
         then.api.received("POST", "/presses")
     with pytest.raises(PhaseError, match="multi_act"):
@@ -201,3 +214,15 @@ def test_a_firmware_fault_is_its_own_error():
         with bench.act() as when:
             when.run_for("2s")
     assert "main.cpp:42" in fault.value.report
+
+
+def test_what_ended_arrange_is_not_part_of_the_act():
+    # The request boot(until=...) waited for has the act's start time, but came before it.
+    bench, _, host = make([request(0, body='{"count":0}'), request(2_000_000)])
+    with bench.arrange() as given:
+        given.boot(until=given.api.received("POST", "/presses"))
+    with bench.act() as when:
+        when.run_for("3s")
+    with bench.assert_() as then:
+        assert len(then.api.requests("POST", "/presses")) == 1
+        then.api.never("POST", "/presses", json={"count": 0})
