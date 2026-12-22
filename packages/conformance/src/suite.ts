@@ -134,7 +134,50 @@ export const CASES: ConformanceCase[] = [
       await bench.waitForLine(/^ETB boot /, 3 * S);
       bench.uartWrite('restart\n');
       assert.equal(await bench.waitForLine(/^ETB boot /, 3 * S), `ETB boot reason ${RESET_SW}`);
-      assert.equal(bench.recording.of('restart').length, 1);
+      const restart = bench.recording.of('restart');
+      assert.equal(restart.length, 1);
+      // The clock goes on across the restart: the first tick comes 1 s after the boot, not at once.
+      const boot = bench.recording.of('uart').find((r) => r.at >= restart[0]!.at && r.line.startsWith('ETB boot'))!;
+      // A software restart goes through the ROM and the bootloader (about 0.7 s on esp-emu 1.6.0).
+      assert.ok(boot.at - restart[0]!.at < 1.5 * S,
+        `booted ${((boot.at - restart[0]!.at) / 1000).toFixed(0)} ms after the restart`);
+      const tick = await bench.runUntil((r) => r.kind === 'uart' && r.line.startsWith('ETB tick'), 2 * S, 'tick');
+      assert.ok(Math.abs(tick.at - boot.at - 1 * S) < 0.05 * S,
+        `the first tick ${((tick.at - boot.at) / 1000).toFixed(0)} ms after boot`);
+    },
+  },
+  {
+    name: 'power: off holds the chip in reset, on boots it with a power-on reset',
+    requires: ['power_control'],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      await bench.run(1.5 * S);
+      bench.power(false);
+      const offAt = bench.now();
+      await bench.run(2 * S);
+      assert.equal(uartLines(bench.recording.since(offAt)).length, 0, 'no output while off');
+      bench.power(true);
+      const onAt = bench.now();
+      const boot = await bench.runUntil((r) => r.kind === 'uart' && r.line.startsWith('ETB boot'), 1 * S, 'boot');
+      assert.equal(boot.kind === 'uart' && boot.line, `ETB boot reason ${RESET_POWERON}`);
+      const restart = bench.recording.of('restart').at(-1)!;
+      assert.equal(restart.reason, 'power_on');
+      // The clock goes on across the restart: the boot comes as soon after it as after power-up.
+      assert.ok(boot.at - onAt < 0.5 * S, `booted ${((boot.at - onAt) / 1000).toFixed(0)} ms after power on`);
+      const tick = await bench.runUntil((r) => r.kind === 'uart' && r.line.startsWith('ETB tick'), 2 * S, 'tick');
+      assert.ok(Math.abs(tick.at - boot.at - 1 * S) < 0.05 * S, 'the first tick 1 s after boot');
+    },
+  },
+  {
+    name: 'reset: the EN button boots the firmware again',
+    requires: ['power_control'],
+    level: 'required',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      await bench.run(1 * S);
+      bench.reset();
+      assert.equal(await bench.waitForLine(/^ETB boot /, 1 * S), `ETB boot reason ${RESET_POWERON}`);
     },
   },
   {

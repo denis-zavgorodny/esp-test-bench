@@ -255,3 +255,65 @@ class Serial:
 
 
 __all__ = ["Button", "DigitalSource", "Led", "Part", "Serial", "show"]
+
+
+class Board:
+    """The board itself, its power and reset button; built in, available as `board` in every phase.
+
+    Turning the power off holds the chip in reset while emulated time goes on;
+    turning it on boots the firmware with a power-on reset. Flash keeps its
+    contents, RAM does not. Needs an engine with `power_control`.
+    """
+
+    REASONS = ("software", "power_on")
+
+    # Act
+    def act_reset(self, run: Run) -> None:
+        """Press the reset (EN) button: the firmware boots again."""
+        run.stimulus()
+        run.host.call("reset")
+
+    def act_power_off(self, run: Run) -> None:
+        run.stimulus()
+        run.host.call("power", on=False)
+
+    def act_power_on(self, run: Run) -> None:
+        run.stimulus()
+        run.host.call("power", on=True)
+
+    def act_power_cycle(self, run: Run, off: str | float = "1s") -> None:
+        """Power off, wait `off` of emulated time, power on."""
+        self.act_power_off(run)
+        run.run_for(micros(off))
+        self.act_power_on(run)
+
+    # Assert
+    def assert_restarts(self, run: Run) -> list[dict[str, Any]]:
+        """The act's restarts, each with its `reason`: "software" (esp_restart, a watchdog
+        the firmware asks for) or "power_on" (power or the reset button)."""
+        return run.act_records("restart")
+
+    def assert_restarted(self, run: Run, reason: str | None = None,
+                         within: str | float | None = None) -> dict[str, Any]:
+        """The firmware restarted during the act; with `within`, that long after the first stimulus."""
+        run.check()
+        if reason is not None and reason not in self.REASONS:
+            raise ValueError(f"restarted(reason={reason!r}): one of {', '.join(self.REASONS)}")
+        restarts = [r for r in run.act_records("restart") if reason is None or r["reason"] == reason]
+        if within is not None:
+            limit = run.reference_us() + micros(within)
+            restarts = [r for r in restarts if r["at"] <= limit]
+        if restarts:
+            return restarts[0]
+        what = "restart" + (f" with reason {reason}" if reason else "")
+        when = f" within {within} of the first stimulus" if within is not None else " during the act"
+        seen = ", ".join(f"{r['reason']} at +{run.since_reference(r)}" for r in run.act_records("restart"))
+        raise AssertionError(f"the board did not {what}{when}" + (f"; restarts: {seen}" if seen else ""))
+
+    def assert_never_restarted(self, run: Run) -> None:
+        run.check()
+        restarts = run.act_records("restart")
+        if restarts:
+            first = restarts[0]
+            raise AssertionError(f"the board restarted ({first['reason']}) {run.since_reference(first)} "
+                                 "after the first stimulus")

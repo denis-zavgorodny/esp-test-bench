@@ -323,3 +323,36 @@ def test_tls_refused_needs_a_broken_off_handshake():
     with pytest.raises(AssertionError, match="no TLS handshake with api was broken off"):
         with bench.assert_() as then:
             then.api.tls_refused()
+
+
+def restart(at, reason):
+    return {"at": at, "kind": "restart", "reason": reason}
+
+
+def test_board_power_and_reset_reach_the_host_as_stimuli():
+    bench, run, host = make([restart(1_500_000, "power_on")])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.board.power_cycle(off="1s")
+        when.run_for("1s")
+        when.board.reset()
+    calls = [(m, p) for m, p in host.calls if m in ("power", "reset", "run")]
+    assert calls[:3] == [("power", {"on": False}), ("run", {"us": 1_000_000}), ("power", {"on": True})]
+    assert ("reset", {}) in calls
+    assert run.first_stimulus_us == 0
+    with bench.assert_() as then:
+        then.board.restarted(reason="power_on", within="2s")
+        assert [r["reason"] for r in then.board.restarts()] == ["power_on"]
+        with pytest.raises(AssertionError, match="did not restart with reason software"):
+            then.board.restarted(reason="software")
+        with pytest.raises(AssertionError, match=r"restarted \(power_on\) 1.500 s after"):
+            then.board.never_restarted()
+        with pytest.raises(ValueError, match="one of software, power_on"):
+            then.board.restarted(reason="watchdog")
+
+
+def test_board_is_a_reserved_name():
+    d = Description()
+    with pytest.raises(ValueError):
+        d.part("board", parts.Led(pin=2))

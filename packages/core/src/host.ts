@@ -10,6 +10,8 @@
  *   now                                    -> emulated µs
  *   phase {name}
  *   set_pin {pin, level}
+ *   power {on}                             the board's power (EN pin)
+ *   reset                                  the board's reset (EN) button
  *   pin_level {pin}                        -> true | false | null
  *   uart_write {text, port?}
  *   run {us}
@@ -144,6 +146,11 @@ async function buildServices(specs: HttpServiceSpec[] = [], project: string): Pr
 const visible = (records: BenchRecord[]) => records.filter((r) => r.kind !== 'engine_log');
 
 async function main(): Promise<void> {
+  // stdout carries the protocol and nothing else: whatever an engine or a plugin
+  // prints with console.log or console.info goes to stderr, where the Python
+  // side keeps it for error reports.
+  console.log = console.error;
+  console.info = console.error;
   let bench: Bench | undefined;
   const need = () => {
     if (!bench) throw new Error('no bench: call start first');
@@ -168,6 +175,8 @@ async function main(): Promise<void> {
     set_pin: (p) => need().setPin(p.pin, p.level),
     pin_level: (p) => need().pinLevel(p.pin) ?? null,
     uart_write: (p) => need().uartWrite(p.text, p.port ?? 0),
+    power: (p) => need().power(p.on),
+    reset: () => need().reset(),
     run: (p) => need().run(p.us),
     run_until: (p) => need().runUntil((r) => matches(r, p.match), p.timeout_us, JSON.stringify(p.match)),
     recording: (p) => visible(p.since === undefined ? need().recording.records : need().recording.since(p.since)),

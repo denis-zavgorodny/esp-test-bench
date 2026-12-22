@@ -22,9 +22,11 @@ export type Capability =
   /** Pin inputs are driven and outputs read directly (`Engine.gpio`). */
   | 'direct_gpio'
   /** The firmware's TCP and UDP traffic arrives as host-side flows (`Engine.net`). */
-  | 'flow_network';
+  | 'flow_network'
+  /** The chip's power, as its EN (CHIP_PU) pin, is driven from the host (`Engine.power`). */
+  | 'power_control';
 
-export const ALL_CAPABILITIES: readonly Capability[] = ['host_clock', 'direct_gpio', 'flow_network'];
+export const ALL_CAPABILITIES: readonly Capability[] = ['host_clock', 'direct_gpio', 'flow_network', 'power_control'];
 
 export interface FirmwareImage {
   chip: string;
@@ -84,6 +86,7 @@ export interface Engine {
   readonly clock?: HostClock;
   readonly gpio?: DirectGpio;
   readonly net?: FlowNetwork;
+  readonly power?: PowerControl;
 
   /** Emulated time now. */
   now(): Microseconds;
@@ -130,6 +133,17 @@ export interface FlowNetwork {
   sendUdp(port: number, ip: string, srcPort: number, data: Uint8Array): void;
 }
 
+/**
+ * `power_control`: the bench holds the chip's EN pin, as a board's power and
+ * reset button do. Emulated time goes on while the chip is off; turning it on
+ * boots the firmware with a power-on reset (a `restart` event with reason
+ * `power_on`). Flash keeps its contents, RAM does not.
+ */
+export interface PowerControl {
+  /** Power the chip on (EN released) or off (EN held low). */
+  power(on: boolean): void;
+}
+
 /** What a plugin package exports by default. */
 export interface EnginePlugin {
   name: string;
@@ -143,6 +157,7 @@ export function capabilitiesOf(engine: Engine): Set<Capability> {
   if (engine.clock) caps.add('host_clock');
   if (engine.gpio) caps.add('direct_gpio');
   if (engine.net) caps.add('flow_network');
+  if (engine.power) caps.add('power_control');
   return caps;
 }
 
@@ -159,12 +174,13 @@ export class MissingCapability extends Error {
   }
 }
 
-export function requireCapability<K extends 'clock' | 'gpio' | 'net'>(
+export function requireCapability<K extends 'clock' | 'gpio' | 'net' | 'power'>(
   engine: Engine, member: K,
 ): NonNullable<Engine[K]> {
   const value = engine[member];
   if (!value) {
-    const capability = ({ clock: 'host_clock', gpio: 'direct_gpio', net: 'flow_network' } as const)[member];
+    const capability = ({ clock: 'host_clock', gpio: 'direct_gpio', net: 'flow_network',
+      power: 'power_control' } as const)[member];
     throw new MissingCapability(capability, engine.info.name);
   }
   return value as NonNullable<Engine[K]>;
