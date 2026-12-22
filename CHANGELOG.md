@@ -5,6 +5,17 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- Parallel runs: `pip install "esp-test-bench[parallel]"`, then `pytest -n auto`
+  (pytest-xdist). The workers of one run share one firmware build: the first
+  builds it under a lock in `.esp-test-bench/`, the others wait and take the
+  image. Creating the project's test CA takes a lock too, so two workers can
+  no longer make two different CAs. The sensor's ten tests: 100 s one at a
+  time, 29 s with `-n auto` on a 10-core machine.
+- CI runs the example's tests, and the ones from the packages, with `-n auto`
+  on every system.
+
 ## 0.3.0 (2026-12-22)
 
 ### Added

@@ -11,7 +11,8 @@ import { promisify } from 'node:util';
 
 import type { FirmwareImage } from '@esp-test-bench/engine-api';
 
-import { writeFirmwareHeader } from './ca.ts';
+import { benchDir, writeFirmwareHeader } from './ca.ts';
+import { withFileLock } from './lock.ts';
 
 const run = promisify(execFile);
 
@@ -87,10 +88,30 @@ export function mergeImages(images: Array<{ offset: number; data: Uint8Array }>,
 
 const built = new Map<string, Promise<BuiltFirmware>>();
 
+/** The build another worker of the same run (ESP_TEST_BENCH_RUN_ID) made, if there is one. */
+function readStamp(path: string, runId: string, wifi: { ssid: string; password: string },
+  project: string): BuiltFirmware | undefined {
+  try {
+    const stamp = JSON.parse(readFileSync(path, 'utf8'));
+    if (stamp.runId !== runId || stamp.wifi?.ssid !== wifi.ssid || stamp.wifi?.password !== wifi.password) return undefined;
+    return {
+      image: { chip: stamp.chip, flash: new Uint8Array(readFileSync(stamp.flashPath)),
+        elf: new Uint8Array(readFileSync(stamp.elfPath)) },
+      project,
+      flashPath: stamp.flashPath,
+      elfPath: stamp.elfPath,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Build a PlatformIO environment and merge its image. Runs once per process
  * for each project and environment; PlatformIO itself rebuilds only what
- * changed. Before building, writes the project's esp_test_bench.h.
+ * changed. Before building, writes the project's esp_test_bench.h. Parallel
+ * workers build one at a time (a lock in .esp-test-bench): the first builds,
+ * the others find nothing left to do.
  */
 export function buildPlatformio(source: Extract<FirmwareSource, { kind: 'platformio' }>,
   wifi: { ssid: string; password: string } = DEFAULT_WIFI): Promise<BuiltFirmware> {
@@ -98,7 +119,13 @@ export function buildPlatformio(source: Extract<FirmwareSource, { kind: 'platfor
   const id = `${project}\0${source.env}`;
   let result = built.get(id);
   if (!result) {
-    result = (async () => {
+    result = withFileLock(join(benchDir(project), `build-${source.env}.lock`), async () => {
+      // Parallel workers of one test run share the first one's build.
+      const stampPath = join(benchDir(project), `build-${source.env}.json`);
+      const runId = process.env.ESP_TEST_BENCH_RUN_ID;
+      const shared = runId ? readStamp(stampPath, runId, wifi, project) : undefined;
+      if (shared) return shared;
+
       await writeFirmwareHeader(project, { wifi });
       try {
         await run(pio(), ['run', '-e', source.env, '-d', project], { maxBuffer: 64 * 1024 * 1024 });
@@ -131,13 +158,14 @@ export function buildPlatformio(source: Extract<FirmwareSource, { kind: 'platfor
       const flashPath = join(project, '.pio', 'build', source.env, 'esp-test-bench.bin');
       writeFileSync(flashPath, flash);
 
+      if (runId) writeFileSync(stampPath, JSON.stringify({ runId, wifi, chip: mcu.toLowerCase(), flashPath, elfPath }));
       return {
         image: { chip: mcu.toLowerCase(), flash, elf: new Uint8Array(readFileSync(elfPath)) },
         project,
         flashPath,
         elfPath,
       };
-    })();
+    });
     built.set(id, result);
     result.catch(() => built.delete(id));
   }
