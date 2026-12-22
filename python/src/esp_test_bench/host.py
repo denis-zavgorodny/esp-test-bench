@@ -66,8 +66,14 @@ class Host:
         node = node or os.environ.get("ESP_TEST_BENCH_NODE") or shutil.which("node")
         if not node:
             raise HostError("Node.js 22.18+ is needed to run the bench host; set ESP_TEST_BENCH_NODE")
+        env = dict(os.environ)
+        # Workers of one pytest-xdist run share one firmware build (see buildPlatformio).
+        run_id = os.environ.get("PYTEST_XDIST_TESTRUNUID")
+        if run_id and "ESP_TEST_BENCH_RUN_ID" not in env:
+            env["ESP_TEST_BENCH_RUN_ID"] = run_id
         self._process = subprocess.Popen(
             [node, str(script)],
+            env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

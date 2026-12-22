@@ -96,6 +96,20 @@ and the conformance suite from them on Linux and Windows for every push and
 pull request, and on macOS too when CI is run by hand (`gh workflow run
 ci.yml`); run it so before a release.
 
+## Running tests in parallel
+
+```sh
+pip install "esp-test-bench[parallel]"
+pytest -n auto
+```
+
+Each pytest-xdist worker runs its own bench host, and each test its own
+emulator, with no host ports, so the benches run side by side on every OS
+and record the same timelines as one at a time. The workers of one run share
+a firmware build: the first builds it, the others wait for it and take the
+image. The project's test CA is created once, under a lock, so every worker
+serves certificates the firmware trusts.
+
 ## Testing your firmware
 
 The bench builds a PlatformIO environment itself and merges its flash image:

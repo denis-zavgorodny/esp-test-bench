@@ -62,7 +62,7 @@ jobs:
         run: |
           npm ci
           python -m pip install platformio
-          python -m pip install -e python
+          python -m pip install -e "python[parallel]"
 
       - name: Typecheck
         run: npm run typecheck
@@ -79,7 +79,7 @@ jobs:
 
       - name: Example tests
         working-directory: examples/button-report
-        run: python -m pytest -v tests --junitxml=junit.xml
+        run: python -m pytest -v -n auto tests --junitxml=junit.xml
 
       - name: Failure reports
         if: failure()
@@ -156,11 +156,12 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           if [ "$RUNNER_OS" = Windows ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
-          "$BIN/python" -m pip install platformio "$RUNNER_TEMP"/packages/python/*.whl
+          WHEEL=$(ls "$RUNNER_TEMP"/packages/python/*.whl)
+          "$BIN/python" -m pip install platformio "$WHEEL[parallel]"
           cp -R examples/button-report "$RUNNER_TEMP/example"
           cd "$RUNNER_TEMP/example"
           "$BIN/python" -c "import esp_test_bench.host as h, sys; p = str(h.host_script()); print(p); sys.exit('site-packages' not in p)"
-          PATH="$BIN:$PATH" "$BIN/python" -m pytest -v tests
+          PATH="$BIN:$PATH" "$BIN/python" -m pytest -v -n auto tests
 
       - name: npm, from the tarballs
         run: |
