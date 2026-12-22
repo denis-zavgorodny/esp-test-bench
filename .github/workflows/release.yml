@@ -1,0 +1,85 @@
+name: Release
+
+# Push a tag vX.Y.Z (the version set by scripts/set-version.ts) to publish
+# every package. Publishing uses trusted publishing (OIDC): no tokens are
+# stored in the repository. A version that is already published is skipped,
+# so a release can be run again after a partial failure.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag matches the packages' version
+        run: |
+          version=$(node -p "require('./packages/core/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but the packages are at $version (scripts/set-version.ts)"
+            exit 1
+          fi
+      - run: npm ci
+      - run: node scripts/build-packages.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            build/npm/*.tgz
+            build/python/*.whl
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: npm 11.5.1+ for trusted publishing
+        run: npm install -g npm@latest
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+      - name: Publish, in dependency order
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for name in engine-api engine-esp-emu-wasm core conformance; do
+            if npm view "@esp-test-bench/$name@$version" version > /dev/null 2>&1; then
+              echo "@esp-test-bench/$name@$version is already published"
+            else
+              npm publish "packages/npm/esp-test-bench-$name-$version.tgz" --access public
+            fi
+          done
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/python/
+          skip-existing: true
