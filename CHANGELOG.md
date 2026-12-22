@@ -5,6 +5,16 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.4.0 (2026-12-22)
+
+### Fixed
+
+- Parallel workers downloading the engine into an empty cache at the same
+  time: on Windows one renamed `esp_emu_bg.wasm` over the file another had
+  open, and the test failed with `EPERM`. Each worker now writes a directory
+  of its own and renames the whole directory into place; the first wins, the
+  others drop theirs.
+
 ### Added
 
 - Parallel runs: `pip install "esp-test-bench[parallel]"`, then `pytest -n auto`
