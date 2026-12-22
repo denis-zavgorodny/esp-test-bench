@@ -36,8 +36,12 @@ def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):
         then.api.gaps("/readings", first=4).approx(["2s", "4s", "8s"], tolerance="500ms")
 ```
 
+In a PlatformIO project:
+
 ```sh
 pip install "esp-test-bench[parallel]"   # with pytest-xdist: pytest -n auto
+esp-test-bench init --ci                 # a test build, a bench, a first test, a CI workflow
+pytest -n auto tests
 ```
 
 Needs Node.js 22.18+ (the bench host runs in it; it comes inside this

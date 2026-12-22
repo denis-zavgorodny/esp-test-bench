@@ -5,6 +5,18 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- `esp-test-bench init`: sets a PlatformIO project up for end-to-end tests.
+  It adds `[env:bench]`, which extends the project's ESP32 environment and
+  keeps its build flags; puts `.esp-test-bench/` in `.gitignore`; writes
+  `tests/conftest.py` with a bench and a first test (the firmware boots and
+  keeps running); and with `--ci`, a GitHub Actions workflow at the
+  repository's root. It never overwrites, refuses boards other than the
+  classic ESP32 with a pointer to `--env`, and `--dry-run` shows what it
+  would change. Options: `--project`, `--env`, `--tests`. CI runs it from
+  the wheel on a fresh project and then runs the test it wrote.
+
 ## 0.5.0 (2026-12-22)
 
 ### Added
