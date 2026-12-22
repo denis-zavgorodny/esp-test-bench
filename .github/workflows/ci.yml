@@ -78,8 +78,15 @@ jobs:
         run: python -m pytest -v tests
 
       - name: Example tests
-        working-directory: examples/button-report
-        run: python -m pytest -v -n auto tests --junitxml=junit.xml
+        shell: bash
+        run: |
+          status=0
+          for example in examples/*/; do
+            echo "::group::$example"
+            (cd "$example" && python -m pytest -v -n auto tests --junitxml=junit.xml) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
 
       - name: Failure reports
         if: failure()
@@ -88,7 +95,7 @@ jobs:
           name: reports-${{ matrix.os }}
           path: |
             **/.esp-test-bench/reports/
-            examples/button-report/junit.xml
+            examples/*/junit.xml
           if-no-files-found: ignore
 
   # The MVP gate: the example passes with the framework installed from its
@@ -158,10 +165,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
           WHEEL=$(ls "$RUNNER_TEMP"/packages/python/*.whl)
           "$BIN/python" -m pip install platformio "$WHEEL[parallel]"
-          cp -R examples/button-report "$RUNNER_TEMP/example"
-          cd "$RUNNER_TEMP/example"
           "$BIN/python" -c "import esp_test_bench.host as h, sys; p = str(h.host_script()); print(p); sys.exit('site-packages' not in p)"
-          PATH="$BIN:$PATH" "$BIN/python" -m pytest -v -n auto tests
+          cp -R examples "$RUNNER_TEMP/examples"
+          status=0
+          for example in "$RUNNER_TEMP"/examples/*/; do
+            echo "::group::$example"
+            (cd "$example" && PATH="$BIN:$PATH" "$BIN/python" -m pytest -v -n auto tests) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
 
       - name: npm, from the tarballs
         run: |
