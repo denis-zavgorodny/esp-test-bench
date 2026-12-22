@@ -1,6 +1,6 @@
 {
   "name": "@esp-test-bench/engine-api",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The engine contract of esp-test-bench: neutral types and capabilities that every engine plugin implements.",
   "private": true,
   "type": "module",

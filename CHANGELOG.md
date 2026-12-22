@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.5.0 (2026-12-22)
+
 ### Added
 
 - The board's power and reset button, built in as `board` in every phase:
