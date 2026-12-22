@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 export const ESP_EMU_VERSION = '1.6.0';
@@ -34,7 +34,7 @@ export async function espEmuPackageDir(): Promise<string> {
   if (override) return override;
 
   const dir = join(cacheRoot(), 'engines', 'esp-emu-wasm', ESP_EMU_VERSION);
-  if (FILES.every((f) => existsSync(join(dir, f)))) return dir;
+  if (complete(dir)) return dir;
 
   const response = await fetch(URL);
   if (!response.ok) throw new Error(`downloading ${URL}: HTTP ${response.status}`);
@@ -54,19 +54,34 @@ export async function espEmuPackageDir(): Promise<string> {
     return [f, data] as const;
   });
 
-  // Write into a fresh directory of its own, then move the files into the cache.
-  mkdirSync(join(cacheRoot(), 'tmp'), { recursive: true });
-  const staging = mkdtempSync(join(cacheRoot(), 'tmp', 'esp-emu-'));
+  // Parallel workers may download at the same time. Each writes a directory of
+  // its own next to the cache entry and renames the whole directory into place:
+  // the first rename wins, the others find the entry complete and drop theirs.
+  // Files are never renamed over ones another process may have open (Windows
+  // refuses that with EPERM).
+  const parent = dirname(dir);
+  mkdirSync(parent, { recursive: true });
+  const staging = mkdtempSync(join(parent, `${ESP_EMU_VERSION}.tmp-`));
   try {
-    mkdirSync(dir, { recursive: true });
-    for (const [f, data] of wanted) {
-      writeFileSync(join(staging, f), data);
-      renameSync(join(staging, f), join(dir, f));
+    for (const [f, data] of wanted) writeFileSync(join(staging, f), data);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(staging, dir);
+        return dir;
+      } catch (error) {
+        if (complete(dir)) return dir; // another worker was first
+        if (attempt > 0 || !existsSync(dir)) throw error;
+        // An incomplete entry, left by an older version that wrote file by file.
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  return dir;
+}
+
+function complete(dir: string): boolean {
+  return FILES.every((f) => existsSync(join(dir, f)));
 }
 
 /**
