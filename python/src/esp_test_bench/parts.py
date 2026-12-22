@@ -33,8 +33,8 @@ def _pin_records(run: Run, pin: int, by: str) -> list[dict[str, Any]]:
 def _level_at_end(run: Run, pin: int) -> bool | None:
     """The firmware's output on `pin` when the act ended."""
     level = None
-    for r in run.snapshot:
-        if r["kind"] == "pin" and r["pin"] == pin and r["by"] == "firmware" and r["at"] <= run.act_end_us:
+    for r in run.snapshot[:run.act_to]:
+        if r["kind"] == "pin" and r["pin"] == pin and r["by"] == "firmware":
             level = r["level"]
     return level
 

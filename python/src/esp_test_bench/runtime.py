@@ -62,6 +62,9 @@ class Run:
         self.act_end_us = 0
         self.first_stimulus_us: int | None = None
         self.snapshot: list[dict[str, Any]] = []
+        #: The act's records are snapshot[act_from:act_to]: between its phase marks.
+        self.act_from = 0
+        self.act_to = 0
         self.checks = 0
         #: Waits in Act that gave up, as (condition, timeout) pairs; failures in Assert mention them.
         self.gave_up: list[tuple[str, str]] = []
@@ -99,6 +102,7 @@ class Run:
         elif phase == "assert":
             self.act_end_us = self.now_us()
             self.snapshot = self.host.call("recording")
+            self.act_from, self.act_to = self._act_span()
             self.checks = 0
 
     def leave(self, failed: bool) -> None:
@@ -147,9 +151,24 @@ class Run:
         """Where `within=` starts: the act's first stimulus, or the start of the act."""
         return self.first_stimulus_us if self.first_stimulus_us is not None else self.act_start_us
 
+    def _act_span(self) -> tuple[int, int]:
+        """Where the last act's records are in the snapshot: after its "act" mark, before
+        the "assert" mark that follows. By order, not by time: what ended Arrange (the
+        record `boot(until=...)` waited for) has the act's start time but is not the act's."""
+        start = end = None
+        for i, record in enumerate(self.snapshot):
+            if record["kind"] != "phase":
+                continue
+            if record["phase"] == "act":
+                start, end = i + 1, None
+            elif record["phase"] == "assert" and start is not None and end is None:
+                end = i
+        if start is None:
+            raise RuntimeError("the recording has no act mark")
+        return start, end if end is not None else len(self.snapshot)
+
     def act_records(self, kind: str | None = None) -> list[dict[str, Any]]:
-        return [r for r in self.snapshot
-                if self.act_start_us <= r["at"] <= self.act_end_us and (kind is None or r["kind"] == kind)]
+        return [r for r in self.snapshot[self.act_from:self.act_to] if kind is None or r["kind"] == kind]
 
     def check(self) -> None:
         self.checks += 1
