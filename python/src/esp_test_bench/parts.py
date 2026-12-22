@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .conditions import Condition, serial_line, serial_line_matching
-from .durations import micros, show
+from .durations import allowance, micros, show
 
 if TYPE_CHECKING:
     from .runtime import Run
@@ -131,6 +131,71 @@ class Led(Part):
     def assert_edges(self, run: Run) -> list[tuple[float, bool]]:
         """(time in seconds, on) for every change during the act."""
         return [(r["at"] / 1e6, self._on(r["level"])) for r in _pin_records(run, self.pin, "firmware")]
+
+    def assert_pattern(self, run: Run, over: str | float) -> Pattern:
+        """What the LED did in the last `over` of the act: `pattern(over="4s").is_blink(...)`."""
+        return Pattern(run, f"the LED on GPIO{self.pin}", self.pin, self._on, micros(over))
+
+
+class Pattern:
+    """An output's on / off states over the last part of the act."""
+
+    def __init__(self, run: Run, what: str, pin: int, on: Any, over_us: int):
+        act_us = run.act_end_us - run.act_start_us
+        if over_us > act_us:
+            raise ValueError(f"pattern(over={show(over_us)}) is longer than the act ({show(act_us)})")
+        self._run, self._what, self._over_us = run, what, over_us
+        self.start_us = run.act_end_us - over_us
+        self.end_us = run.act_end_us
+        level = None
+        #: (time, on): the state carried into the window, then every change inside it.
+        self.states: list[tuple[int, bool]] = []
+        for r in run.snapshot[:run.act_to]:
+            if r["kind"] != "pin" or r["pin"] != pin or r["by"] != "firmware":
+                continue
+            if r["at"] < self.start_us:
+                level = r["level"]
+            elif on(r["level"]) != (self.states[-1][1] if self.states else on(level)):
+                if not self.states:
+                    self.states.append((self.start_us, on(level)))
+                self.states.append((r["at"], on(r["level"])))
+        if not self.states:
+            self.states.append((self.start_us, on(level)))
+
+    def is_blink(self, on: str | float, period: str | float, tolerance: str | float = "5%") -> None:
+        """On for `on`, again every `period`, all through the window; each within `tolerance`
+        ("5%" of the value, or a duration)."""
+        try:
+            self._is_blink(micros(on), micros(period), tolerance)
+        except AssertionError as error:
+            raise self._run.explain(error) from None
+
+    def _is_blink(self, on_us: int, period_us: int, tolerance: str | float) -> None:
+        self._run.check()
+        where = f"{self._what} in the last {show(self._over_us)} of the act"
+        rises = [t for t, state in self.states[1:] if state]
+        # Whole pulses only: one carried into the window or still on at its end is cut.
+        changes = self.states[1:]
+        pulses = [(t, b - t) for (t, state), (b, _) in zip(changes, changes[1:]) if state]
+        if len(rises) < 2:
+            steady = "on" if self.states[-1][1] else "off"
+            raise AssertionError(f"{where} does not blink: it turns on {len(rises)} time(s) and ends {steady}"
+                                 f" (expected on for {show(on_us)} every {show(period_us)})")
+        periods = [b - a for a, b in zip(rises, rises[1:])]
+        got = (f"on for {', '.join(show(d) for _, d in pulses)}; "
+               f"every {', '.join(show(p) for p in periods)}")
+        for _, duration in pulses:
+            if abs(duration - on_us) > allowance(on_us, tolerance):
+                raise AssertionError(f"{where} is on for {show(duration)}, expected {show(on_us)} ± {tolerance} "
+                                     f"(measured: {got})")
+        for gap in periods:
+            if abs(gap - period_us) > allowance(period_us, tolerance):
+                raise AssertionError(f"{where} turns on every {show(gap)}, expected {show(period_us)} ± {tolerance} "
+                                     f"(measured: {got})")
+        # The whole window, not a burst: no gap longer than a period before the first or after the last rise.
+        if rises[0] - self.start_us > period_us + allowance(period_us, tolerance) or \
+                self.end_us - rises[-1] > period_us + allowance(period_us, tolerance):
+            raise AssertionError(f"{where} blinks only part of the time (measured: {got})")
 
 
 class Serial:

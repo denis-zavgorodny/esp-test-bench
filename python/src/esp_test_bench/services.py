@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .conditions import Condition, http_request
-from .durations import micros, seconds, show
+from .durations import allowance, micros, show
 
 if TYPE_CHECKING:
     from .runtime import Run
@@ -34,6 +34,12 @@ def _subset(want: Any, have: Any) -> bool:
     if isinstance(want, dict):
         return isinstance(have, dict) and all(k in have and _subset(v, have[k]) for k, v in want.items())
     return want == have
+
+
+def _has_headers(record: dict[str, Any], want: dict[str, str]) -> bool:
+    """The request has every header in `want`: names in any case, values exactly."""
+    have = {name.lower(): value for name, value in record["headers"].items()}
+    return all(have.get(name.lower()) == value for name, value in want.items())
 
 
 def _body_json(record: dict[str, Any]) -> Any:
@@ -113,47 +119,62 @@ class Https:
     # --- Assert
 
     def _requests(self, run: Run, method: str | None = None, path: str | None = None,
-                  json: Any = None) -> list[dict[str, Any]]:
+                  json: Any = None, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:
         return [r for r in run.act_records("http_request")
                 if r["service"] == self.name
                 and (method is None or r["method"] == method)
                 and (path is None or r["path"] == path)
-                and (json is None or _subset(json, _body_json(r)))]
+                and (json is None or _subset(json, _body_json(r)))
+                and (headers is None or _has_headers(r, headers))]
 
-    def _seen(self, run: Run) -> str:
+    def _seen(self, run: Run, headers: dict[str, str] | None = None) -> str:
         requests = self._requests(run)
         if not requests:
             return f"; {self.name} received no requests during the act"
-        return f"; {self.name} received:\n" + "\n".join(
-            f"  +{run.since_reference(r)}  {r['method']} {r['path']} {r['body']}" for r in requests)
+
+        def shown(r: dict[str, Any]) -> str:
+            line = f"  +{run.since_reference(r)}  {r['method']} {r['path']} {r['body']}"
+            if headers:  # the headers the check asked about, as this request had them
+                got = {name: r["headers"].get(name.lower()) for name in headers}
+                line += f"  headers {got!r}"
+            return line
+
+        return f"; {self.name} received:\n" + "\n".join(shown(r) for r in requests)
 
     def assert_received(self, run: Run, method: str, path: str, json: Any = None,
-                        within: str | float | None = None) -> dict[str, Any]:
-        """A matching request during the act; with `within`, that long after the act's first stimulus."""
+                        within: str | float | None = None,
+                        headers: dict[str, str] | None = None) -> dict[str, Any]:
+        """A matching request during the act; with `within`, that long after the act's first stimulus.
+
+        `json` matches a subset of the body; `headers` the named headers (names in any case,
+        values exactly), others may be there too.
+        """
         run.check()
-        matching = self._requests(run, method, path, json)
+        matching = self._requests(run, method, path, json, headers)
         if within is not None:
             limit = run.reference_us() + micros(within)
             matching = [r for r in matching if r["at"] <= limit]
         if matching:
             return matching[0]
-        what = f"{method} {path}" + (f" with {json!r}" if json is not None else "")
+        what = (f"{method} {path}" + (f" with {json!r}" if json is not None else "")
+                + (f" with headers {headers!r}" if headers is not None else ""))
         when = f" within {within} of the first stimulus" if within is not None else " during the act"
-        raise AssertionError(f"{self.name} did not receive {what}{when}" + self._seen(run))
+        raise AssertionError(f"{self.name} did not receive {what}{when}" + self._seen(run, headers))
 
-    def assert_never(self, run: Run, method: str | None = None, path: str | None = None, json: Any = None) -> None:
+    def assert_never(self, run: Run, method: str | None = None, path: str | None = None, json: Any = None,
+                     headers: dict[str, str] | None = None) -> None:
         """No matching request during the act."""
         run.check()
-        matching = self._requests(run, method, path, json)
+        matching = self._requests(run, method, path, json, headers)
         if matching:
             first = matching[0]
             raise AssertionError(f"{self.name} received {first['method']} {first['path']} {first['body']} "
                                  f"{run.since_reference(first)} after the first stimulus" + self._seen(run))
 
     def assert_requests(self, run: Run, method: str | None = None, path: str | None = None,
-                        json: Any = None) -> list[dict[str, Any]]:
+                        json: Any = None, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:
         """The matching requests of the act, for checks of your own."""
-        return self._requests(run, method, path, json)
+        return self._requests(run, method, path, json, headers)
 
     def assert_gaps(self, run: Run, path: str, first: int | None = None) -> Gaps:
         """Intervals between the act's requests to `path`."""
@@ -181,10 +202,6 @@ class Gaps:
                                  f"expected {len(expected)}")
         for i, (gap, want) in enumerate(zip(self.gaps_us, expected)):
             want_us = micros(want)
-            if isinstance(tolerance, str) and tolerance.endswith("%"):
-                allowed = want_us * float(tolerance[:-1]) / 100
-            else:
-                allowed = seconds(tolerance) * 1e6
-            if abs(gap - want_us) > allowed:
+            if abs(gap - want_us) > allowance(want_us, tolerance):
                 raise AssertionError(f"gap {i + 1} between requests to {self._path} is {show(gap)}, "
                                      f"expected {show(want_us)} ± {tolerance} (all gaps: {got})")

@@ -26,3 +26,10 @@ def micros(value: str | float | int) -> int:
 def show(us: float) -> str:
     """Emulated microseconds as a short text: 1.234 s or 56 ms."""
     return f"{us / 1e6:.3f} s" if abs(us) >= 1e6 else f"{us / 1e3:.0f} ms"
+
+
+def allowance(want_us: float, tolerance: str | float) -> float:
+    """How far from `want_us` a measured value may be: "10%" of it, or a duration."""
+    if isinstance(tolerance, str) and tolerance.strip().endswith("%"):
+        return want_us * float(tolerance.strip()[:-1]) / 100
+    return seconds(tolerance) * 1e6

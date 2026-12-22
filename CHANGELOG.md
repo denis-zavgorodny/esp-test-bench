@@ -5,6 +5,25 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- `then.<led>.pattern(over="4s").is_blink(on="100ms", period="2s", tolerance="5%")`:
+  the LED blinks with that on-time and period all through the last `over` of
+  the act. Tolerance is a percentage of each value or a duration. A failure
+  lists the on-times and periods it measured.
+- `headers=` on `received()`, `never()` and `requests()` of `services.Https`:
+  `received("POST", "/sensor", headers={"API-KEY": "..."})`. Names match in
+  any case, values exactly; other headers may be there too. A failure shows
+  the asked headers of every request.
+
+### Changed
+
+- GitHub Actions moved to their Node 24 majors (checkout 7, setup-node 7,
+  setup-python 7, cache 6, upload-artifact 7, download-artifact 8).
+- The spike's sensor test, which needed a local build, is gone from
+  `python/tests`; the sensor's own repository tests it now.
+
+
 ### Fixed
 
 - The act no longer holds what ended Arrange. The record `boot(until=...)`

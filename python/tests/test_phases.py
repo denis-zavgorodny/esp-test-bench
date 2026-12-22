@@ -226,3 +226,68 @@ def test_what_ended_arrange_is_not_part_of_the_act():
     with bench.assert_() as then:
         assert len(then.api.requests("POST", "/presses")) == 1
         then.api.never("POST", "/presses", json={"count": 0})
+
+
+def test_received_matches_headers_by_name_in_any_case():
+    bench, _, _ = make([dict(request(500_000), headers={"api-key": "secret", "content-type": "application/json"})])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with bench.assert_() as then:
+        then.api.received("POST", "/presses", headers={"API-KEY": "secret"})
+        then.api.never("POST", "/presses", headers={"api-key": "other"})
+        with pytest.raises(AssertionError, match=r"(?s)with headers.*headers \{'API-KEY': 'secret'\}"):
+            then.api.received("POST", "/presses", headers={"API-KEY": "wrong"})
+
+
+def led(at, level):
+    return {"at": at, "kind": "pin", "pin": 2, "level": level, "by": "firmware"}
+
+
+def blinking(on_us, period_us, until_us, start_us=0):
+    records = []
+    for t in range(start_us, until_us, period_us):
+        records += [led(t, True), led(t + on_us, False)]
+    return records
+
+
+def run_led(records, act_s="6s"):
+    bench, _, _ = make(records)
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for(act_s)
+    return bench
+
+
+def test_is_blink_accepts_a_steady_blink():
+    bench = run_led(blinking(100_000, 2_000_000, 6_000_000))
+    with bench.assert_() as then:
+        then.led.pattern(over="4s").is_blink(on="100ms", period="2s", tolerance="5%")
+
+
+def test_is_blink_reports_what_it_measured():
+    bench = run_led(blinking(300_000, 1_000_000, 6_000_000))
+    with pytest.raises(AssertionError, match=r"is on for 300 ms, expected 100 ms"):
+        with bench.assert_() as then:
+            then.led.pattern(over="4s").is_blink(on="100ms", period="2s")
+    bench = run_led([led(0, True)])
+    with pytest.raises(AssertionError, match=r"does not blink: it turns on 0 time\(s\) and ends on"):
+        with bench.assert_() as then:
+            then.led.pattern(over="4s").is_blink(on="100ms", period="2s")
+
+
+def test_is_blink_needs_the_whole_window():
+    # Blinks until 4.5 s, then stays off: the last 4 s are not all a blink.
+    bench = run_led(blinking(100_000, 1_000_000, 4_500_000))
+    with pytest.raises(AssertionError, match="blinks only part of the time"):
+        with bench.assert_() as then:
+            then.led.pattern(over="4s").is_blink(on="100ms", period="1s", tolerance="10%")
+
+
+def test_pattern_cannot_be_longer_than_the_act():
+    bench = run_led([], act_s="2s")
+    with pytest.raises(ValueError, match="longer than the act"):
+        with bench.assert_() as then:
+            then.led.pattern(over="4s")
