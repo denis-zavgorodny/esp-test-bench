@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.3.0 (2026-12-22)
+
 ### Added
 
 - `b.foreign_ca`: `services.Https("10.0.2.1", ca=b.foreign_ca)` serves a

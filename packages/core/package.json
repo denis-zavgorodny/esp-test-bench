@@ -1,6 +1,6 @@
 {
   "name": "@esp-test-bench/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "esp-test-bench core: a virtual bench for end-to-end tests of ESP32 firmware (step loop, recording, in-process network services, JSON-RPC host).",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@esp-test-bench/engine-api": "0.2.0",
+    "@esp-test-bench/engine-api": "0.3.0",
     "@peculiar/x509": "^3.1.0",
     "reflect-metadata": "^0.2.2"
   }
