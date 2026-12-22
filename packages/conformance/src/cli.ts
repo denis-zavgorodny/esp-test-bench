@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Usage: npm run conformance -- [engine name]   (default: esp-emu-wasm)
 import { loadEngine } from '@esp-test-bench/core';
 

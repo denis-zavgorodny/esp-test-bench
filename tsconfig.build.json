@@ -1,0 +1,13 @@
+{
+  // Compiles every package's src/ to build/packages/<package>/src/ as JavaScript
+  // with declarations, for publishing; see scripts/build-packages.ts.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "packages",
+    "outDir": "build/packages"
+  },
+  "include": ["packages/*/src/**/*.ts"]
+}

@@ -44,7 +44,24 @@ only its own actions: anything else raises `PhaseError`.
 | `python` | pytest plugin: `bench` fixture, the Arrange / Act / Assert gate. |
 | `examples/button-report` | Example firmware (a button, an LED, HTTPS reports) and its end-to-end tests. |
 
-## Requirements
+## Install
+
+Not published yet. Once it is:
+
+```sh
+pip install esp-test-bench     # the pytest plugin, with the bench host and the default engine inside
+```
+
+The Python package needs Node.js 22.18 or newer on `PATH` (or in
+`ESP_TEST_BENCH_NODE`) and PlatformIO to build firmware. The engine itself,
+esp-emu, is downloaded on first use and checked against a pinned SHA-256.
+
+From TypeScript, or to write an engine: `npm install @esp-test-bench/core
+@esp-test-bench/engine-esp-emu-wasm`. Another engine installed with npm in the
+project is found by name, next to the core first, then in the current
+directory's `node_modules`.
+
+## Requirements (development)
 
 - Node.js 22.18 or newer (runs the TypeScript sources directly)
 - Python 3.10+ and pytest, for the Python layer
@@ -63,6 +80,19 @@ cd python && python3 -m venv .venv && .venv/bin/pip install -e .
 
 cd ../examples/button-report && ../../python/.venv/bin/pytest tests
 ```
+
+## Build the packages
+
+```sh
+node scripts/build-packages.ts    # build/npm/*.tgz and build/python/*.whl
+```
+
+Node.js does not run TypeScript from `node_modules`, so the npm packages carry
+JavaScript compiled from the sources, with declarations. The wheel carries the
+core and the default engine as a small npm project (`esp_test_bench/_node`).
+All packages share one version; the script refuses to build otherwise. CI
+installs both in a clean place, outside the repository, and runs the example
+and the conformance suite from them on Linux, macOS and Windows.
 
 ## Testing your firmware
 

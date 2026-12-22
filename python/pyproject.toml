@@ -13,5 +13,12 @@ dependencies = ["pytest>=8"]
 [project.entry-points.pytest11]
 esp_test_bench = "esp_test_bench.plugin"
 
+[project.urls]
+Source = "https://github.com/denis-zavgorodny/esp-test-bench"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# The bench host (Node.js) and the default engine, put there by scripts/build-packages.ts.
+esp_test_bench = ["_node/**/*", "_node/**/.*", "_node/**/.*/**/*"]

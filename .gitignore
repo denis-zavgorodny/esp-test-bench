@@ -11,3 +11,5 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+# Package builds (scripts/build-packages.ts)
+/build/

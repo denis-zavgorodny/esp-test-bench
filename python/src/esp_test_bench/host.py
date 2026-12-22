@@ -14,9 +14,24 @@ import threading
 from pathlib import Path
 from typing import Any
 
-# python/src/esp_test_bench/host.py -> repository root
-REPO_ROOT = Path(__file__).resolve().parents[3]
-HOST_SCRIPT = REPO_ROOT / "packages" / "core" / "src" / "host.ts"
+PACKAGE_DIR = Path(__file__).resolve().parent
+#: In an installed package: the host compiled to JavaScript, with the default engine.
+BUNDLED_HOST = PACKAGE_DIR / "_node" / "node_modules" / "@esp-test-bench" / "core" / "src" / "host.js"
+#: In the repository (python/src/esp_test_bench): the TypeScript sources, run directly.
+SOURCE_HOST = PACKAGE_DIR.parents[2] / "packages" / "core" / "src" / "host.ts"
+
+
+def host_script() -> Path:
+    """The host the bench runs: $ESP_TEST_BENCH_HOST, the bundled one, or the repository's sources."""
+    override = os.environ.get("ESP_TEST_BENCH_HOST")
+    if override:
+        return Path(override)
+    if BUNDLED_HOST.exists():
+        return BUNDLED_HOST
+    if SOURCE_HOST.exists():
+        return SOURCE_HOST
+    raise FileNotFoundError(f"the bench host is missing: neither {BUNDLED_HOST} nor {SOURCE_HOST} exists; "
+                            "reinstall esp-test-bench")
 
 
 class HostError(Exception):
@@ -46,7 +61,8 @@ class FirmwareFault(Exception):
 class Host:
     """One Node.js host process; it runs at most one bench at a time."""
 
-    def __init__(self, node: str | None = None, script: Path = HOST_SCRIPT):
+    def __init__(self, node: str | None = None, script: Path | None = None):
+        script = script or host_script()
         node = node or os.environ.get("ESP_TEST_BENCH_NODE") or shutil.which("node")
         if not node:
             raise HostError("Node.js 22.18+ is needed to run the bench host; set ESP_TEST_BENCH_NODE")
@@ -57,7 +73,6 @@ class Host:
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
-            cwd=REPO_ROOT,
         )
         self._next_id = 0
         self._stderr: list[str] = []
