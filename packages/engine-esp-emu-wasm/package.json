@@ -1,6 +1,7 @@
 {
   "name": "@esp-test-bench/engine-esp-emu-wasm",
   "version": "0.1.0",
+  "description": "esp-test-bench engine plugin: Espressif's esp-emu (WebAssembly build), in-process; downloads a pinned, checksummed release.",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",

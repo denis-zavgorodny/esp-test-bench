@@ -7,6 +7,14 @@ name = "esp-test-bench"
 version = "0.1.0"
 description = "End-to-end tests for ESP32 firmware on a virtual bench (unofficial, not affiliated with Espressif)"
 license = "Apache-2.0"
+readme = "README.md"
+keywords = ["esp32", "pytest", "platformio", "emulator", "e2e", "testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Pytest",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Embedded Systems",
+]
 requires-python = ">=3.10"
 dependencies = ["pytest>=8"]
 

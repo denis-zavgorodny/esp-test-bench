@@ -1,6 +1,7 @@
 {
   "name": "@esp-test-bench/conformance",
   "version": "0.1.0",
+  "description": "Conformance suite for esp-test-bench engine plugins, with its reference firmware.",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",

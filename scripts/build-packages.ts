@@ -26,7 +26,8 @@ const PYTHON_OUT = join(BUILD, 'python');
 const PACKAGES = ['engine-api', 'engine-esp-emu-wasm', 'core', 'conformance'];
 /** What the Python package carries: the host and the default engine. */
 const BUNDLED = ['engine-api', 'engine-esp-emu-wasm', 'core'];
-const REPOSITORY = { type: 'git', url: 'git+https://github.com/denis-zavgorodny/esp-test-bench.git' };
+const REPOSITORY_URL = 'https://github.com/denis-zavgorodny/esp-test-bench';
+const REPOSITORY = { type: 'git', url: `git+${REPOSITORY_URL}.git` };
 
 const windows = process.platform === 'win32';
 function run(command: string, args: string[], cwd = ROOT): string {
@@ -59,7 +60,9 @@ function publishedManifest(name: string, source: any, v: string): any {
     repository: { ...REPOSITORY, directory: `packages/${name}` },
     engines: { node: '>=22.18' },
     exports: { '.': { types: './src/index.d.ts', default: './src/index.js' } },
-    files: ['src/**/*.js', 'src/**/*.d.ts', 'LICENSE', 'NOTICE'],
+    files: ['src/**/*.js', 'src/**/*.d.ts', 'README.md', 'LICENSE', 'NOTICE'],
+    homepage: `${REPOSITORY_URL}#readme`,
+    keywords: ['esp32', 'esp-idf', 'arduino', 'platformio', 'emulator', 'testing', 'e2e'],
     publishConfig: { access: 'public' },
   };
   if (name === 'conformance') {
@@ -67,6 +70,11 @@ function publishedManifest(name: string, source: any, v: string): any {
     manifest.files.push('firmware/*/platformio.ini', 'firmware/*/src/**');
   }
   return manifest;
+}
+
+function packageReadme(name: string, description: string): string {
+  return `# ${name}\n\n${description}\n\nPart of [esp-test-bench](${REPOSITORY_URL}): end-to-end tests for ESP32 firmware `
+    + `on a virtual bench. Unofficial, not affiliated with Espressif. Apache-2.0.\n`;
 }
 
 function buildNpm(v: string): string[] {
@@ -81,6 +89,7 @@ function buildNpm(v: string): string[] {
     const source = readJson(join(ROOT, 'packages', name, 'package.json'));
     writeFileSync(join(dir, 'package.json'), JSON.stringify(publishedManifest(name, source, v), null, 2) + '\n');
     for (const file of ['LICENSE', 'NOTICE']) cpSync(join(ROOT, file), join(dir, file));
+    writeFileSync(join(dir, 'README.md'), packageReadme(`@esp-test-bench/${name}`, source.description));
     if (name === 'conformance') {
       cpSync(join(ROOT, 'packages', name, 'firmware'), join(dir, 'firmware'), {
         recursive: true,
