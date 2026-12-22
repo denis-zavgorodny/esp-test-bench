@@ -13,3 +13,13 @@ def device(b):
     b.part("led", parts.Led(pin=2))
     b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
     b.network(internet=False)
+
+
+@bench
+def device_with_untrusted_server(b):
+    """The same device, but the server's certificate comes from a CA the firmware does not trust."""
+    b.board("esp32", firmware=platformio(PROJECT, env="bench"))
+    b.part("button", parts.Button(pin=4))
+    b.part("led", parts.Led(pin=2))
+    b.service("api", services.Https("10.0.2.1", ca=b.foreign_ca))
+    b.network(internet=False)

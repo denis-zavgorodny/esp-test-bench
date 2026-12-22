@@ -291,3 +291,35 @@ def test_pattern_cannot_be_longer_than_the_act():
     with pytest.raises(ValueError, match="longer than the act"):
         with bench.assert_() as then:
             then.led.pattern(over="4s")
+
+
+def test_a_service_with_the_foreign_ca_asks_the_host_for_it():
+    d = Description()
+    d.board("esp32", firmware=image("merged.bin"))
+    d.service("good", services.Https("10.0.2.1", ca=d.test_ca))
+    d.service("evil", services.Https("10.0.2.2", ca=d.foreign_ca))
+    specs = {s["name"]: s["tls"] for s in d.start_params()["services"]}
+    assert specs == {"good": "auto", "evil": "foreign"}
+    with pytest.raises(ValueError, match="b.test_ca or b.foreign_ca"):
+        services.Https("10.0.2.1", ca="my-ca.pem")
+
+
+def test_tls_refused_needs_a_broken_off_handshake():
+    failed = {"at": 500_000, "kind": "tls_handshake_failed", "service": "api", "reason": "ERR_SSL_TLSV1_ALERT_UNKNOWN_CA"}
+    bench, _, _ = make([failed])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with bench.assert_() as then:
+        assert then.api.tls_refused()["reason"].endswith("UNKNOWN_CA")
+        then.api.never("POST", "/presses")
+
+    bench, _, _ = make([request(500_000)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with pytest.raises(AssertionError, match="no TLS handshake with api was broken off"):
+        with bench.assert_() as then:
+            then.api.tls_refused()

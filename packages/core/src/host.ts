@@ -28,7 +28,7 @@ import { createInterface } from 'node:readline';
 
 import { Bench, BenchTimeout, FirmwareFault } from './bench.ts';
 import type { BenchRecord } from './recording.ts';
-import { projectCa } from './ca.ts';
+import { foreignCa, projectCa } from './ca.ts';
 import { DEFAULT_WIFI, loadFirmware, type FirmwareSource } from './firmware.ts';
 import { httpService, type Service, type TlsOptions } from './services.ts';
 
@@ -81,9 +81,10 @@ interface HttpServiceSpec {
   port: number;
   /**
    * "auto": a certificate for `host` or `ip`, signed by the project's test CA.
+   * "foreign": the same, signed by a CA no firmware trusts (see foreignCa).
    * Or PEM files of a certificate the firmware trusts some other way.
    */
-  tls?: 'auto' | { cert: string; key: string; ciphers?: string; max_version?: 'TLSv1.2' | 'TLSv1.3' };
+  tls?: 'auto' | 'foreign' | { cert: string; key: string; ciphers?: string; max_version?: 'TLSv1.2' | 'TLSv1.3' };
   rules?: Rule[];
 }
 
@@ -99,10 +100,11 @@ async function buildServices(specs: HttpServiceSpec[] = [], project: string): Pr
   const services: Service[] = [];
   for (const spec of specs) {
     let tls: TlsOptions | undefined;
-    if (spec.tls === 'auto') {
+    if (spec.tls === 'auto' || spec.tls === 'foreign') {
       const name = spec.host ?? spec.ip;
-      if (!name) throw new Error(`service ${spec.name}: tls "auto" needs ip or host`);
-      tls = await (await projectCa(project)).issue([name]);
+      if (!name) throw new Error(`service ${spec.name}: tls "${spec.tls}" needs ip or host`);
+      const ca = spec.tls === 'auto' ? await projectCa(project) : await foreignCa();
+      tls = await ca.issue([name]);
     } else if (spec.tls) {
       tls = { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
         ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version };

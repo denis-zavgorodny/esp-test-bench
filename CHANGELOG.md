@@ -5,6 +5,19 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- `b.foreign_ca`: `services.Https("10.0.2.1", ca=b.foreign_ca)` serves a
+  certificate from a CA no firmware trusts. It is made in memory once per
+  session and never written to a build. For tests that the firmware refuses
+  a server it should not trust.
+- `then.<service>.tls_refused()`: the firmware broke off a TLS handshake with
+  the service during the act. The host records such handshakes
+  (`tls_handshake_failed`, with the reason), and the failure timeline shows
+  them.
+- The example has a test that a server with an untrusted certificate gets
+  nothing.
+
 ## 0.2.0 (2026-12-22)
 
 ### Added
