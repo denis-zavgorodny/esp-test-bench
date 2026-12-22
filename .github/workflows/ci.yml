@@ -192,3 +192,22 @@ jobs:
           npm install --no-audit --no-fund "$RUNNER_TEMP"/packages/npm/*.tgz
           if [ "$RUNNER_OS" = Windows ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
           PATH="$BIN:$PATH" npx esp-test-bench-conformance
+
+  # The one check to require in branch protection: it passes only when every
+  # job above passed. It runs even when one of them failed or was cancelled
+  # (a skipped required check would count as passed), and fails then.
+  all-passed:
+    name: all checks passed
+    needs: [test, packages, from-packages]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then echo "a job ended with: $result"; exit 1; fi
+          done
