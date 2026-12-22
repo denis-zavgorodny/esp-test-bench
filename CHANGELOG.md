@@ -18,6 +18,9 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ### Changed
 
+- CI runs on macOS only when it is run by hand (`gh workflow run ci.yml`):
+  macOS runners were often not given at all, which failed pushes that were
+  fine. Pushes and pull requests run on Linux and Windows.
 - GitHub Actions moved to their Node 24 majors (checkout 7, setup-node 7,
   setup-python 7, cache 6, upload-artifact 7, download-artifact 8).
 - The spike's sensor test, which needed a local build, is gone from

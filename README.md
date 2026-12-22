@@ -92,7 +92,9 @@ JavaScript compiled from the sources, with declarations. The wheel carries the
 core and the default engine as a small npm project (`esp_test_bench/_node`).
 All packages share one version; the script refuses to build otherwise. CI
 installs both in a clean place, outside the repository, and runs the example
-and the conformance suite from them on Linux, macOS and Windows.
+and the conformance suite from them on Linux and Windows for every push and
+pull request, and on macOS too when CI is run by hand (`gh workflow run
+ci.yml`); run it so before a release.
 
 ## Testing your firmware
 
