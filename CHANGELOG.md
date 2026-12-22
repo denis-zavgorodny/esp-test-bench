@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.4.0 (2026-12-22)
+
 ### Added
 
 - Parallel runs: `pip install "esp-test-bench[parallel]"`, then `pytest -n auto`
