@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.2.0 (2026-12-22)
+
 ### Added
 
 - `then.<led>.pattern(over="4s").is_blink(on="100ms", period="2s", tolerance="5%")`:
