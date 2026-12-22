@@ -16,6 +16,15 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   EN pin); the conformance suite has two new required cases.
 - The example tests that a reset starts the count again and that the board
   works after a power cut.
+- Four more examples, each a PlatformIO project with its tests: `blink`
+  (LED pattern, button, no network), `serial-cli` (commands on the serial
+  port), `retry-backoff` (HTTPS readings, retries with backoff, drops,
+  a server that hangs) and `heartbeat-watchdog` (self-restart after 60 s
+  without a heartbeat, boot reason). CI runs every example, from the sources
+  and from the packages.
+- The README starts from what the framework is for: an example test, a real
+  failure report, a quick start, a table of what a test can do, and its
+  limitations. Every example has a README; the PyPI page follows.
 
 ### Fixed
 

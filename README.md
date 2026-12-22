@@ -1,20 +1,135 @@
 # esp-test-bench
 
-End-to-end tests for ESP32 firmware on a virtual bench: the firmware image you
-would flash runs in an emulator, wired to virtual inputs, outputs and network
-services, and tests drive it in Arrange / Act / Assert.
+[![CI](https://github.com/denis-zavgorodny/esp-test-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/denis-zavgorodny/esp-test-bench/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/esp-test-bench)](https://pypi.org/project/esp-test-bench/)
+[![npm](https://img.shields.io/npm/v/@esp-test-bench/core)](https://www.npmjs.com/package/@esp-test-bench/core)
+[![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 
-> **Unofficial.** Not affiliated with or endorsed by Espressif Systems.
-> Status: engine spike. APIs will change.
+**End-to-end tests for ESP32 firmware, without the board.** The image you
+would flash runs in an emulator, wired to virtual buttons, LEDs, a serial
+port and the HTTPS servers it talks to. Tests in pytest press the buttons,
+break the server and move time, then check what the firmware did.
+
+Use it to test what unit tests can't reach and manual tests rarely do:
+retry and backoff timing, a watchdog that restarts the board, LED patterns,
+a server whose certificate the firmware must refuse. A minute of firmware
+time takes seconds, the same way every run, in CI on Linux, macOS and Windows.
 
 ```python
+def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):
+    with station.arrange() as given:
+        given.api.respond("POST", "/readings", status=500, times=3)
+        given.api.respond("POST", "/readings", status=201)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with station.act() as when:
+        when.run_until(when.serial.line("seq=1 delivered"), timeout="25s")
+
+    with station.assert_() as then:
+        then.api.gaps("/readings", first=4).approx(["2s", "4s", "8s"], tolerance="500ms")
+```
+
+When a test fails, it says what it measured and shows everything that
+happened on one timeline. Here the backoff was broken to 2 s, 2 s, 2 s:
+
+```
+E   AssertionError: gap 2 between requests to /readings is 2.010 s, expected 4.000 s ± 500ms
+    (all gaps: 1.999 s, 2.010 s, 1.999 s)
+--------------------------- esp-test-bench timeline ----------------------------
+times relative to the start of the act (0.793 s emulated)
+    -0.793 s  --------- arrange ---------
+    +0.000 s  serial    Wi-Fi connected
+    +0.000 s  --------- act ---------
+    +0.961 s  api       POST /readings {"seq":1,"uptime":0}
+    +0.972 s  serial    seq=1 -> 500
+    +2.960 s  api       POST /readings {"seq":1,"uptime":2}
+    +2.970 s  serial    seq=1 -> 500
+    +4.970 s  api       POST /readings {"seq":1,"uptime":4}
+    +4.980 s  serial    seq=1 -> 500
+    +6.969 s  api       POST /readings {"seq":1,"uptime":6}
+    +6.980 s  serial    seq=1 -> 201
+    +6.981 s  serial    seq=1 delivered
+    +6.981 s  --------- assert ---------
+```
+
+> **Unofficial.** Not affiliated with or endorsed by Espressif Systems.
+> **Status: alpha.** It runs real projects' tests; the API may still change.
+> See [Limitations](#limitations).
+
+## Examples
+
+Each one is a complete PlatformIO project with its tests; CI runs them all.
+
+| Example | What its tests show |
+| --- | --- |
+| [`blink`](examples/blink) | The smallest start: an LED's blink pattern, and a button that changes it. No network. |
+| [`serial-cli`](examples/serial-cli) | Commands typed on the serial port, the answers, and what is refused. |
+| [`button-report`](examples/button-report) | A button press sent over HTTPS with its count; a retry; a server the firmware must not trust; a reset and a power cut. |
+| [`retry-backoff`](examples/retry-backoff) | Readings every 30 s, retried after 2, 4 and 8 s, then dropped; a server that never answers. |
+| [`heartbeat-watchdog`](examples/heartbeat-watchdog) | A heartbeat every 10 s, a self-restart after 60 s without one, and the boot reason after a restart or a power cut. |
+
+## Quick start
+
+You need Python 3.10+, [Node.js](https://nodejs.org) 22.18 or newer, and
+[PlatformIO](https://platformio.org). The engine, Espressif's
+[esp-emu](https://github.com/espressif/esp-emulator), is downloaded on first
+use and checked against a pinned SHA-256.
+
+```sh
+pip install "esp-test-bench[parallel]"
+```
+
+**1. A test build of your firmware.** Add an environment to
+`platformio.ini`:
+
+```ini
+[env:bench]
+extends = env:esp32dev
+build_flags =
+    -D BENCH_BUILD
+    -I .esp-test-bench/include
+    -D REPORT_URL=\"https://10.0.2.1/readings\"
+```
+
+Before it builds, the bench writes `.esp-test-bench/include/esp_test_bench.h`
+with its Wi-Fi network and a test CA that signs the certificates of its
+servers. Take them from there in the test build:
+
+```cpp
+#ifdef BENCH_BUILD
+#include <esp_test_bench.h>
+#define WIFI_SSID ETB_WIFI_SSID
+#define WIFI_PASSWORD ETB_WIFI_PASSWORD
+static const char *const ROOT_CA = ETB_CA_PEM;
+#else
+#include "secrets.h"
+#endif
+```
+
+Add `.esp-test-bench/` to `.gitignore`: it holds test-only keys.
+
+**2. Describe the bench** in `tests/conftest.py`: the board, what is wired
+to it, and the servers on its network.
+
+```python
+from pathlib import Path
+
+from esp_test_bench import bench, parts, platformio, services
+
+PROJECT = Path(__file__).resolve().parents[1]
+
+
 @bench
 def device(b):
-    b.board("esp32", firmware=platformio(env="bench"))
+    b.board("esp32", firmware=platformio(PROJECT, env="bench"))
     b.part("button", parts.Button(pin=4))
-    b.service("api", services.Https("10.0.2.1"))
+    b.part("led", parts.Led(pin=2))
+    b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+```
 
+**3. Write a test** in `tests/test_*.py`, and run `pytest -n auto tests`.
 
+```python
 def test_a_press_is_reported_with_its_count(device):
     with device.arrange() as given:
         given.api.respond("POST", "/presses", status=200)
@@ -26,48 +141,94 @@ def test_a_press_is_reported_with_its_count(device):
 
     with device.assert_() as then:
         then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+        then.led.is_on()
 ```
 
-Arrange configures and boots, Act applies stimuli and moves emulated time,
-Assert only checks what was recorded. The phases come in that order, once
-each (`@multi_act(reason=...)` allows more Acts), and a phase object offers
-only its own actions: anything else raises `PhaseError`.
+**Arrange** sets up the bench and boots the board, **Act** applies stimuli
+and moves emulated time, **Assert** only checks what was recorded. The
+phases come in that order, once each, and each offers only its own actions:
+`then.run_for(...)` or `given.button.click()` is an error. That keeps tests
+readable and their failures honest: a check never moves time, so it sees
+exactly what the act produced.
 
-## Layout
+## What a test can do
+
+| | Arrange (`given`) | Act (`when`) | Assert (`then`) |
+| --- | --- | --- | --- |
+| **time** | `boot(until=..., timeout=)` | `run_for("3s")`, `run_until(condition, timeout=)` | |
+| **serial** | `serial.line(text)`, `serial.line_matching(re)` (conditions) | `serial.write(text)` | `serial.contains(text)`, `line_matching(re)`, `never(text)` |
+| **button** | | `button.click("200ms")`, `press()`, `release()` | `button.presses()` |
+| **digital input** | `sensor.set(level)` | `sensor.set(level)` | `sensor.changes()` |
+| **LED, any output** | | | `led.is_on()`, `is_off()`, `edges()`, `pattern(over="4s").is_blink(on=, period=, tolerance=)` |
+| **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
+| **board** | | `board.reset()`, `power_off()`, `power_on()`, `power_cycle(off="5s")` | `board.restarted(reason=, within=)`, `never_restarted()`, `restarts()` |
+
+On the bench: `b.board(chip, firmware=platformio(...) | image("merged.bin", elf=...))`,
+`b.part(name, parts.Button | parts.Led | parts.DigitalSource)`,
+`b.service(name, services.Https(ip, ca=b.test_ca | b.foreign_ca))`,
+`b.wifi(ssid, password)`. A test that needs more than one Act says why:
+`@multi_act(reason="...")`.
+
+A failed test leaves its timeline and recording in
+`.esp-test-bench/reports/`, and a JUnit property points to them.
+
+## Running in CI
+
+```yaml
+- uses: actions/setup-node@v7
+  with: { node-version: "22" }
+- uses: actions/setup-python@v7
+  with: { python-version: "3.12" }
+- run: pip install platformio "esp-test-bench[parallel]"
+- run: pytest -n auto tests
+```
+
+Each pytest-xdist worker runs its own bench, with no host ports, so tests run
+side by side on every OS. The workers share one firmware build and one test
+CA.
+
+## Limitations
+
+- **ESP32 only** (the classic one). ESP32-S3 and C3 are next.
+- **Tested with Arduino-ESP32** on PlatformIO. A ready image from ESP-IDF
+  should work through `image(...)`, but no example covers it yet.
+- **Servers by IPv4 address.** No bench DNS or SNTP yet, so the test build
+  points the firmware at `10.0.2.x`.
+- **No Wi-Fi drop.** esp-emu 1.6.0 cannot take the access point away and
+  bring it back ([`spike/wifi-drop.ts`](spike/wifi-drop.ts)).
+- **No I2C, SPI, 1-Wire or analog parts** yet; esp-emu has a co-simulation
+  bus for them.
+- Known engine gaps, reported by the conformance suite: a connection to an
+  address with no service hangs instead of being refused, and
+  `INPUT_PULLDOWN` reads high on an undriven pin.
+
+## How it works
+
+The test runs in pytest. A small Node.js host, which ships inside the Python
+package, runs the emulator in WebAssembly and owns its clock: it advances
+emulated time in 1 ms steps and, between steps, answers the firmware's
+network traffic with in-process services and records every pin change,
+serial line and request on one timeline. Nothing waits on wall-clock time,
+so a run is the same however fast the machine is.
+
+The engine is a plugin behind a small interface (`packages/engine-api`). An
+engine counts as supported once it passes the conformance suite
+(`npm run conformance`); a fidelity case that fails is reported as a known
+gap.
 
 | Path | What |
 | --- | --- |
-| `packages/engine-api` | The engine contract: neutral types and capabilities. The core and tests depend on this only. |
-| `packages/engine-esp-emu-wasm` | Engine plugin: Espressif's esp-emu, WebAssembly build, in-process. Downloads a pinned, checksummed release. |
-| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS), and the JSON-RPC host for other languages. |
-| `packages/conformance` | Engine conformance suite and its reference firmware (`firmware/etb-probe`). |
-| `python` | pytest plugin: `bench` fixture, the Arrange / Act / Assert gate. |
-| `examples/button-report` | Example firmware (a button, an LED, HTTPS reports) and its end-to-end tests. |
-
-## Install
-
-Not published yet. Once it is:
-
-```sh
-pip install esp-test-bench     # the pytest plugin, with the bench host and the default engine inside
-```
-
-The Python package needs Node.js 22.18 or newer on `PATH` (or in
-`ESP_TEST_BENCH_NODE`) and PlatformIO to build firmware. The engine itself,
-esp-emu, is downloaded on first use and checked against a pinned SHA-256.
+| `python` | The pytest plugin: the `bench` fixture and the Arrange / Act / Assert gate. |
+| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS), and the JSON-RPC host. |
+| `packages/engine-api` | The engine contract: neutral types and capabilities. |
+| `packages/engine-esp-emu-wasm` | Engine plugin: esp-emu's WebAssembly build. |
+| `packages/conformance` | Engine conformance suite and its reference firmware. |
+| `examples/*` | Example firmware and its end-to-end tests. |
 
 From TypeScript, or to write an engine: `npm install @esp-test-bench/core
-@esp-test-bench/engine-esp-emu-wasm`. Another engine installed with npm in the
-project is found by name, next to the core first, then in the current
-directory's `node_modules`.
+@esp-test-bench/engine-esp-emu-wasm`.
 
-## Requirements (development)
-
-- Node.js 22.18 or newer (runs the TypeScript sources directly)
-- Python 3.10+ and pytest, for the Python layer
-- PlatformIO, to build the reference firmware
-
-## Run
+## Development
 
 ```sh
 npm install
@@ -75,53 +236,19 @@ npm run typecheck
 npm test                      # unit tests
 npm run conformance           # engine conformance suite, esp-emu-wasm
 
-cd python && python3 -m venv .venv && .venv/bin/pip install -e .
-.venv/bin/pytest
+cd python && python3 -m venv .venv && .venv/bin/pip install -e ".[parallel]"
+.venv/bin/pytest tests
 
-cd ../examples/button-report && ../../python/.venv/bin/pytest tests
+cd ../examples/blink && ../../python/.venv/bin/pytest -n auto tests
 ```
 
-## Build the packages
-
-```sh
-node scripts/build-packages.ts    # build/npm/*.tgz and build/python/*.whl
-```
-
-Node.js does not run TypeScript from `node_modules`, so the npm packages carry
-JavaScript compiled from the sources, with declarations. The wheel carries the
-core and the default engine as a small npm project (`esp_test_bench/_node`).
-All packages share one version; the script refuses to build otherwise. CI
-installs both in a clean place, outside the repository, and runs the example
-and the conformance suite from them on Linux and Windows for every push and
-pull request, and on macOS too when CI is run by hand (`gh workflow run
-ci.yml`); run it so before a release.
-
-## Running tests in parallel
-
-```sh
-pip install "esp-test-bench[parallel]"
-pytest -n auto
-```
-
-Each pytest-xdist worker runs its own bench host, and each test its own
-emulator, with no host ports, so the benches run side by side on every OS
-and record the same timelines as one at a time. The workers of one run share
-a firmware build: the first builds it, the others wait for it and take the
-image. The project's test CA is created once, under a lock, so every worker
-serves certificates the firmware trusts.
-
-## Testing your firmware
-
-The bench builds a PlatformIO environment itself and merges its flash image:
-`platformio(project, env="bench")`. Before it builds, it writes
-`.esp-test-bench/include/esp_test_bench.h` into the project: the bench's Wi-Fi
-network (`ETB_WIFI_SSID`, `ETB_WIFI_PASSWORD`) and the project's test CA
-(`ETB_CA_PEM`), which signs the certificates of `services.Https`. The test
-environment puts that directory on its include path, as
-`examples/button-report/platformio.ini` does. Keep `.esp-test-bench/` out of
-version control: it holds test-only keys.
-
-A ready image works too: `image("merged.bin", elf="app.elf")`.
+`node scripts/build-packages.ts` builds `build/npm/*.tgz` and
+`build/python/*.whl`. The npm packages carry JavaScript compiled from the
+sources; the wheel carries the core and the default engine as a small npm
+project. All packages share one version. CI installs both outside the
+repository and runs the examples and the conformance suite from them on
+Linux and Windows for every push and pull request, and on macOS too when CI
+is run by hand (`gh workflow run ci.yml`); run it so before a release.
 
 ## Licence
 
