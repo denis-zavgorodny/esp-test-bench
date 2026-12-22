@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_EPOCH_MS } from '@esp-test-bench/engine-api';
 import type {
   DirectGpio, Engine, EngineEvent, EngineOptions, EnginePlugin, FlowNetwork, HostClock,
-  Microseconds, NetEvent, Pin,
+  Microseconds, NetEvent, Pin, PowerControl,
 } from '@esp-test-bench/engine-api';
 
 import { ESP_EMU_VERSION, espEmuPackageDir } from './fetch.ts';
@@ -32,6 +32,7 @@ interface WasmEmulator {
   fault_report(): string;
   needs_restart(): boolean;
   restart(): void;
+  set_en(high: boolean): void;
   gpio_set_input(pin: number, high: boolean): void;
   gpio_state(): Uint32Array;
   uart_input(data: Uint8Array): void;
@@ -153,6 +154,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   readonly clock: HostClock = this;
   readonly gpio: DirectGpio = this;
   readonly net: FlowNetwork = this;
+  readonly power: PowerControl = { power: (on) => this.setPower(on) };
 
   private readonly emu: WasmEmulator;
   /** Diagnostics printed while the engine was created, reported with the first step. */
@@ -161,6 +163,15 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   private disposed = false;
   /** Output level of every pin the firmware drives, as last reported. */
   private outputs = new Map<Pin, boolean>();
+  /** Levels the bench drives, put back after a restart: a wire stays on its pin. */
+  private inputs = new Map<Pin, boolean>();
+  /**
+   * esp-emu's emulated_us() starts again from 0 after a restart; engine time is
+   * this offset plus it, so it keeps going on one axis with the bench's.
+   */
+  private base: Microseconds = 0;
+  /** EN was held low since the last restart: the next one is a power-on reset. */
+  private powerCycled = false;
 
   private readonly epochMs: number;
 
@@ -171,7 +182,15 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   }
 
   now(): Microseconds {
-    return this.emu.emulated_us();
+    return this.base + this.emu.emulated_us();
+  }
+
+  private setPower(on: boolean): void {
+    if (!on) this.powerCycled = true;
+    // esp-emu logs EN changes to the console, which is the host's protocol channel:
+    // keep them for the next step's events, as every other engine call does.
+    const { logs } = inEngineHost(() => this.epochMs + Math.floor(this.now() / 1000), () => this.emu.set_en(on));
+    this.pendingLogs.push(...logs);
   }
 
   faulted(): boolean {
@@ -180,8 +199,8 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
 
   advance(us: Microseconds): EngineEvent[] {
     const { value: events, logs } = inEngineHost(
-      () => this.epochMs + Math.floor(this.emu.emulated_us() / 1000), () => this.step(us));
-    const at = this.emu.emulated_us();
+      () => this.epochMs + Math.floor(this.now() / 1000), () => this.step(us));
+    const at = this.now();
     const all = [...this.pendingLogs, ...logs];
     this.pendingLogs = [];
     return all.length
@@ -193,21 +212,18 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
     const events: EngineEvent[] = [];
     if (this.emu.faulted()) return events;
 
-    const target = this.emu.emulated_us() + us;
+    const target = this.now() + us;
     // run_until counts cycles; the firmware may change the CPU clock part-way,
     // so run again for whatever emulated time is still missing.
-    for (let i = 0; i < 16 && this.emu.emulated_us() < target && !this.emu.faulted(); i++) {
-      const remaining = target - this.emu.emulated_us();
+    for (let i = 0; i < 16 && this.now() < target && !this.emu.faulted(); i++) {
+      const remaining = target - this.now();
       const cycles = Math.max(1, Math.round(this.emu.cycles_per_us() * remaining));
       const uart = this.emu.run_until(cycles);
-      if (uart) events.push({ kind: 'uart', at: this.emu.emulated_us(), port: 0, data: uart });
-      if (this.emu.needs_restart()) {
-        this.emu.restart();
-        events.push({ kind: 'restart', at: this.emu.emulated_us(), reason: 'software' });
-      }
+      if (uart) events.push({ kind: 'uart', at: this.now(), port: 0, data: uart });
+      if (this.emu.needs_restart()) this.restart(events);
     }
 
-    const at = this.emu.emulated_us();
+    const at = this.now();
     this.collectPinChanges(at, events);
     events.push(...parseNetEvents(this.emu.net_event_drain(), at));
 
@@ -216,6 +232,15 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
       events.push({ kind: 'fault', at, report: this.emu.fault_report() });
     }
     return events;
+  }
+
+  private restart(events: EngineEvent[]): void {
+    const at = this.now();
+    this.emu.restart();
+    this.base = at - this.emu.emulated_us(); // the clock goes on from the restart
+    for (const [pin, level] of this.inputs) this.emu.gpio_set_input(pin, level);
+    events.push({ kind: 'restart', at, reason: this.powerCycled ? 'power_on' : 'software' });
+    this.powerCycled = false;
   }
 
   private collectPinChanges(at: Microseconds, events: EngineEvent[]): void {
@@ -234,6 +259,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   }
 
   setInput(pin: Pin, level: boolean): void {
+    this.inputs.set(pin, level);
     this.emu.gpio_set_input(pin, level);
   }
 
@@ -271,7 +297,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
 
 const plugin: EnginePlugin = {
   name: 'esp-emu-wasm',
-  capabilities: ['host_clock', 'direct_gpio', 'flow_network'],
+  capabilities: ['host_clock', 'direct_gpio', 'flow_network', 'power_control'],
 
   async create(options: EngineOptions): Promise<Engine> {
     const { firmware, wifi } = options;

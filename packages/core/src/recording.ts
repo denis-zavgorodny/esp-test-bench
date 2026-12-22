@@ -19,7 +19,9 @@ export type BenchRecord =
       headers: Record<string, string>; body: string }
   | { at: Microseconds; kind: 'phase'; phase: string }
   | { at: Microseconds; kind: 'note'; text: string }
-  | { at: Microseconds; kind: 'tls_handshake_failed'; service: string; reason: string };
+  | { at: Microseconds; kind: 'tls_handshake_failed'; service: string; reason: string }
+  | { at: Microseconds; kind: 'power'; on: boolean }
+  | { at: Microseconds; kind: 'reset' };
 
 export type RecordKind = BenchRecord['kind'];
 export type RecordOf<K extends RecordKind> = Extract<BenchRecord, { kind: K }>;

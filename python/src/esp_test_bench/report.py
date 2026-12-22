@@ -50,6 +50,10 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
         return f"network   refused TCP to {record['ip']}:{record['port']} (no service there)"
     if kind == "tls_handshake_failed":
         return f"{record['service']:<9} TLS handshake broken off ({record['reason']})"
+    if kind == "power":
+        return f"board     power {'on' if record['on'] else 'off'}"
+    if kind == "reset":
+        return "board     reset button pressed"
     if kind == "note":
         return f"note      {record['text']}"
     if kind == "restart":

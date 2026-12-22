@@ -85,3 +85,39 @@ def test_a_server_with_an_untrusted_certificate_gets_nothing(device_with_untrust
     with device_with_untrusted_server.assert_() as then:
         then.api.tls_refused()
         then.api.never("POST", "/presses")
+
+
+def test_a_reset_starts_the_count_again(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.button.click("200ms")
+        when.run_for("3s")
+        when.board.reset()
+        when.run_until(when.serial.line("Wi-Fi connected"), timeout="10s")
+        when.button.click("200ms")
+        when.run_for("3s")
+
+    with device.assert_() as then:
+        then.board.restarted(reason="power_on")
+        then.api.never("POST", "/presses", json={"count": 2})
+        then.serial.contains("Pressed, count=1")
+
+
+def test_the_board_works_again_after_a_power_cut(device):
+    with device.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot(until=given.serial.line("Wi-Fi connected"))
+
+    with device.act() as when:
+        when.board.power_cycle(off="5s")
+        when.run_until(when.serial.line("Wi-Fi connected"), timeout="10s")
+        when.button.click("200ms")
+        when.run_for("3s")
+
+    with device.assert_() as then:
+        then.board.restarted(reason="power_on", within="6s")
+        then.api.received("POST", "/presses", json={"count": 1})
+        then.led.is_on()

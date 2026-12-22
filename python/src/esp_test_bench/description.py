@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from .host import Host
-from .parts import Part, Serial
+from .parts import Board, Part, Serial
 from .runtime import PhaseError, Run, TestBench
 from .services import FOREIGN_CA, TEST_CA, Https
 
@@ -50,7 +50,7 @@ class Description:
         self.firmware: dict[str, Any] | None = None
         self.wifi_network: dict[str, str] | None = None
         self.engine = "esp-emu-wasm"
-        self.models: dict[str, Any] = {"serial": Serial()}
+        self.models: dict[str, Any] = {"serial": Serial(), "board": Board()}
 
     # --- the calls a @bench function makes
 

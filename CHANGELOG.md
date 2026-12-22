@@ -5,6 +5,31 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- The board's power and reset button, built in as `board` in every phase:
+  `when.board.reset()`, `power_off()`, `power_on()`, `power_cycle(off="5s")`;
+  `then.board.restarted(reason="power_on" | "software", within=...)`,
+  `never_restarted()`, `restarts()`. Power off holds the chip in reset while
+  emulated time goes on; power on boots it with a power-on reset. The timeline
+  shows them. Engines offer it as the `power_control` capability (esp-emu: its
+  EN pin); the conformance suite has two new required cases.
+- The example tests that a reset starts the count again and that the board
+  works after a power cut.
+
+### Fixed
+
+- The clock across a restart. esp-emu counts emulated time from 0 again after
+  a restart, and the adapter took that as time still to run: after an
+  `esp_restart()` the firmware ran seconds ahead within one step, its first
+  lines came at once, and the restart was recorded at 0 s. The adapter now
+  adds the time before the restart. The conformance suite's restart case
+  checks the first tick comes 1 s after the boot.
+- The levels the bench drives on input pins are put back after a restart, as
+  a wire would stay on its pin.
+- Anything an engine or a plugin prints with `console.log` goes to the host's
+  stderr, not into its protocol on stdout (esp-emu logs EN changes there).
+
 ## 0.4.0 (2026-12-22)
 
 ### Fixed

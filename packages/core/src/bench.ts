@@ -101,6 +101,20 @@ export class Bench {
     return requireCapability(this.engine, 'gpio').output(pin);
   }
 
+  /** Power the board on or off (its EN pin). The firmware boots again when power comes back. */
+  power(on: boolean): void {
+    requireCapability(this.engine, 'power').power(on);
+    this.recording.add({ at: this.now(), kind: 'power', on });
+  }
+
+  /** Press the board's reset (EN) button: the firmware boots again with a power-on reset. */
+  reset(): void {
+    const power = requireCapability(this.engine, 'power');
+    power.power(false);
+    power.power(true);
+    this.recording.add({ at: this.now(), kind: 'reset' });
+  }
+
   uartWrite(text: string, port = 0): void {
     this.engine.uartWrite(port, new TextEncoder().encode(text));
     this.recording.add({ at: this.now(), kind: 'uart_in', port, text });
