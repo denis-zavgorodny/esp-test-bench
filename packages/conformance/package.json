@@ -1,6 +1,6 @@
 {
   "name": "@esp-test-bench/conformance",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Conformance suite for esp-test-bench engine plugins, with its reference firmware.",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@esp-test-bench/engine-api": "0.7.1",
-    "@esp-test-bench/core": "0.7.1"
+    "@esp-test-bench/engine-api": "0.8.0",
+    "@esp-test-bench/core": "0.8.0"
   }
 }

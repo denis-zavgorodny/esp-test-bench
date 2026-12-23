@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.8.0 (2026-12-24)
+
 ### Added
 
 - Bench DNS: a service can be given the host name the firmware already
