@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: npm run conformance -- [engine name]   (default: esp-emu-wasm)
+// Usage: npm run conformance -- [engine name] [chip]   (default: esp-emu-wasm esp32)
 import { loadEngine } from '@esp-test-bench/core';
 
 import { buildFirmware } from './firmware.ts';
@@ -7,8 +7,9 @@ import { runSuite } from './suite.ts';
 
 const name = process.argv[2] ?? 'esp-emu-wasm';
 const plugin = await loadEngine(name);
-const firmware = await buildFirmware('etb-probe');
-console.log(`conformance: engine ${name}, capabilities ${plugin.capabilities.join(', ')}\n`);
+const chip = process.argv[3] ?? 'esp32';
+const firmware = await buildFirmware('etb-probe', chip);
+console.log(`conformance: engine ${name}, chip ${firmware.chip}, capabilities ${plugin.capabilities.join(', ')}\n`);
 
 const results = await runSuite(plugin, firmware, (r) => {
   const mark = { pass: 'PASS', fail: r.level === 'fidelity' ? 'GAP ' : 'FAIL', skip: 'SKIP' }[r.outcome];

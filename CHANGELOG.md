@@ -5,6 +5,24 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- ESP32-S3 and ESP32-C3: `b.board("esp32s3", ...)`, `b.board("esp32c3", ...)`.
+  The esp-emu engine runs them, `esp-test-bench init` sets their projects up,
+  and a part on a GPIO the chip does not have, or on one that wires its SPI
+  flash, is refused. CI runs the conformance suite on all three chips; every
+  example passes on S3 and C3 too, but for the test that restarts with
+  `esp_restart()` and needs Wi-Fi again (a known gap, below).
+- Conformance: new fidelity cases. `esp_restart()` resets at once and the
+  firmware reads `ESP_RST_SW` (a gap on the S3: it resets 1 s later, as a
+  watchdog reset). Wi-Fi joins again after `esp_restart()` (a gap on the S3
+  and C3: the firmware crashes in `esp_wifi_init`).
+
+### Fixed
+
+- The conformance GPIO case no longer depends on what an undriven pin
+  reads: it starts from the level the probe printed at boot.
+
 ## 0.6.0 (2026-12-23)
 
 ### Added

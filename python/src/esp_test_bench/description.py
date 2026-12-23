@@ -22,7 +22,12 @@ from .parts import Board, Part, Serial
 from .runtime import PhaseError, Run, TestBench
 from .services import FOREIGN_CA, TEST_CA, Https
 
-ESP32_PINS = range(0, 40)
+#: Each chip the bench runs: its GPIOs, and those that wire the SPI flash (not the firmware's to use).
+CHIPS: dict[str, dict[str, frozenset[int]]] = {
+    "esp32": {"pins": frozenset(range(0, 40)), "flash": frozenset(range(6, 12))},
+    "esp32s3": {"pins": frozenset([*range(0, 22), *range(26, 49)]), "flash": frozenset(range(26, 33))},
+    "esp32c3": {"pins": frozenset(range(0, 22)), "flash": frozenset(range(12, 18))},
+}
 
 
 def platformio(project: str | Path = ".", env: str = "bench") -> dict[str, Any]:
@@ -57,13 +62,18 @@ class Description:
     def board(self, chip: str, firmware: dict[str, Any]) -> None:
         if self.firmware is not None:
             raise ValueError("one board per bench for now")
+        if chip not in CHIPS:
+            raise ValueError(f"board {chip!r}: the bench runs {', '.join(CHIPS)}")
         self.chip, self.firmware = chip, firmware
 
     def part(self, name: str, model: Part) -> None:
         self._name_free(name)
+        chip = self.chip or "esp32"
         for pin in (*model.drives, *model.reads):
-            if pin not in ESP32_PINS:
-                raise ValueError(f"part {name}: the {self.chip or 'esp32'} has no GPIO{pin}")
+            if pin not in CHIPS[chip]["pins"]:
+                raise ValueError(f"part {name}: the {chip} has no GPIO{pin}")
+            if pin in CHIPS[chip]["flash"]:
+                raise ValueError(f"part {name}: GPIO{pin} of the {chip} wires its SPI flash")
         for other_name, other in self.models.items():
             if isinstance(other, Part) and set(model.drives) & set(other.drives):
                 raise ValueError(f"parts {other_name} and {name} both drive GPIO{sorted(set(model.drives) & set(other.drives))[0]}")

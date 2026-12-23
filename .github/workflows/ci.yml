@@ -71,7 +71,15 @@ jobs:
         run: npm test
 
       - name: Engine conformance
-        run: npm run conformance
+        shell: bash
+        run: |
+          status=0
+          for chip in esp32 esp32s3 esp32c3; do
+            echo "::group::$chip"
+            npm run conformance -- esp-emu-wasm "$chip" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
 
       - name: Python tests
         working-directory: python

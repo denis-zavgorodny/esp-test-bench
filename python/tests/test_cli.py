@@ -34,7 +34,8 @@ def config(envs: dict[str, str], default: list[str] | None = None, bench: bool =
     return lambda _project: sections
 
 
-MCUS = {"esp32dev": "ESP32", "esp32-s3-devkitc-1": "ESP32S3"}
+MCUS = {"esp32dev": "ESP32", "esp32-s3-devkitc-1": "ESP32S3", "esp32-c3-devkitm-1": "ESP32C3",
+        "esp32-c6-devkitc-1": "ESP32C6"}
 
 
 def mcu(board, _project):
@@ -90,9 +91,15 @@ def test_the_default_env_is_taken_before_the_first_one(tmp_path):
     assert plan.base_env == "b"
 
 
-def test_a_board_that_is_not_a_classic_esp32_is_refused(tmp_path):
-    with pytest.raises(InitError, match=r"'esp32-s3-devkitc-1' \(ESP32S3\).*--env"):
-        init(project(tmp_path), config({"s3": "esp32-s3-devkitc-1"}))
+def test_a_board_the_bench_does_not_run_is_refused(tmp_path):
+    with pytest.raises(InitError, match=r"'esp32-c6-devkitc-1' \(ESP32C6\).*--env"):
+        init(project(tmp_path), config({"c6": "esp32-c6-devkitc-1"}))
+
+
+@pytest.mark.parametrize("board, chip", [("esp32-s3-devkitc-1", "esp32s3"), ("esp32-c3-devkitm-1", "esp32c3")])
+def test_the_bench_declares_the_projects_chip(tmp_path, board, chip):
+    apply(init(project(tmp_path), config({"dev": board})))
+    assert f'b.board("{chip}", ' in (tmp_path / "tests/conftest.py").read_text()
 
 
 def test_an_unknown_env_is_refused_with_the_ones_there_are(tmp_path):

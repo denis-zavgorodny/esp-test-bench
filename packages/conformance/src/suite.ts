@@ -63,7 +63,12 @@ export const CASES: ConformanceCase[] = [
     level: 'required',
     async run(bench) {
       await bench.waitForLine(/^ETB boot /, 3 * S);
-      for (const level of [false, true, false]) {
+      // The probe prints the level it reads at boot; an undriven pin reads 0 or 1
+      // depending on the chip (see the INPUT_PULLDOWN case). Start from the other one.
+      await bench.run(10 * MS);
+      const first = uartLines(bench.recording.records).filter((r) => r.line.startsWith('ETB in ')).at(-1);
+      const start = first?.line === 'ETB in 0';
+      for (const level of [start, !start, start]) {
         bench.setPin(4, level);
         await bench.waitForLine(new RegExp(`^ETB in ${level ? 1 : 0}$`), 50 * MS);
         await bench.run(2 * MS);
@@ -133,8 +138,9 @@ export const CASES: ConformanceCase[] = [
     async run(bench) {
       await bench.waitForLine(/^ETB boot /, 3 * S);
       bench.uartWrite('restart\n');
-      assert.equal(await bench.waitForLine(/^ETB boot /, 3 * S), `ETB boot reason ${RESET_SW}`);
+      await bench.waitForLine(/^ETB boot /, 3 * S);
       const restart = bench.recording.of('restart');
+      assert.equal(restart[0]?.reason, 'software');
       assert.equal(restart.length, 1);
       // The clock goes on across the restart: the first tick comes 1 s after the boot, not at once.
       const boot = bench.recording.of('uart').find((r) => r.at >= restart[0]!.at && r.line.startsWith('ETB boot'))!;
@@ -178,6 +184,30 @@ export const CASES: ConformanceCase[] = [
       await bench.run(1 * S);
       bench.reset();
       assert.equal(await bench.waitForLine(/^ETB boot /, 1 * S), `ETB boot reason ${RESET_POWERON}`);
+    },
+  },
+  {
+    name: 'fidelity: esp_restart() resets at once, and the firmware reads ESP_RST_SW',
+    requires: [],
+    level: 'fidelity',
+    async run(bench) {
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      const sent = bench.now();
+      bench.uartWrite('restart\n');
+      const restart = await bench.runUntil((r) => r.kind === 'restart', 5 * S, 'restart');
+      assert.ok(restart.at - sent < 50 * MS, `the reset came ${((restart.at - sent) / MS).toFixed(0)} ms after esp_restart()`);
+      assert.equal(await bench.waitForLine(/^ETB boot /, 3 * S), `ETB boot reason ${RESET_SW}`);
+    },
+  },
+  {
+    name: 'fidelity: Wi-Fi joins again after esp_restart()',
+    requires: ['flow_network'],
+    level: 'fidelity',
+    async run(bench) {
+      await joinWifi(bench);
+      bench.uartWrite('restart\n');
+      await bench.runUntil((r) => r.kind === 'restart', 5 * S, 'restart');
+      await joinWifi(bench);
     },
   },
   {

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 #: Boards' MCUs the default engine runs, as PlatformIO names them.
-SUPPORTED_MCUS = {"ESP32"}
+SUPPORTED_MCUS = {"ESP32", "ESP32S3", "ESP32C3"}
 BENCH_ENV = "bench"
 
 FIRMWARE_HINT = """\
@@ -129,7 +129,7 @@ build_flags =
 """
 
 
-def conftest_text(depth: int) -> str:
+def conftest_text(depth: int, chip: str = "esp32") -> str:
     return f'''"""The bench for this project's end-to-end tests: https://github.com/denis-zavgorodny/esp-test-bench"""
 
 from pathlib import Path
@@ -142,7 +142,7 @@ PROJECT = Path(__file__).resolve().parents[{depth}]
 @bench
 def device(b):
     """The board, as the tests see it."""
-    b.board("esp32", firmware=platformio(PROJECT, env="{BENCH_ENV}"))
+    b.board("{chip}", firmware=platformio(PROJECT, env="{BENCH_ENV}"))
     # What is wired to it (from esp_test_bench import parts):
     #   b.part("button", parts.Button(pin=4))
     #   b.part("led", parts.Led(pin=2))
@@ -226,8 +226,7 @@ def plan_init(project: Path, env: str | None = None, tests: str = "tests", ci: b
     chip = mcu(board, project) if board else None
     if chip not in SUPPORTED_MCUS:
         raise InitError(f"[env:{base}] is for board {board!r} ({chip or 'unknown MCU'}); esp-test-bench runs "
-                        "the classic ESP32 only for now (ESP32-S3 and C3 are planned). "
-                        "Give an ESP32 environment with --env.")
+                        "the ESP32, ESP32-S3 and ESP32-C3. Give one of those environments with --env.")
     plan = Plan(project, base)
 
     if f"env:{BENCH_ENV}" in sections:
@@ -251,7 +250,7 @@ def plan_init(project: Path, env: str | None = None, tests: str = "tests", ci: b
     if conftest.exists():
         plan.skip(conftest, "exists, left as it is: the tests need a @bench fixture named device in it")
     else:
-        plan.write(conftest, conftest_text(depth), "the bench: the board and what is wired to it")
+        plan.write(conftest, conftest_text(depth, chip.lower()), f"the bench: the {chip.lower()} and what is wired to it")
     first = tests_dir / "test_boot.py"
     if first.exists():
         plan.skip(first, "exists, left as it is")
