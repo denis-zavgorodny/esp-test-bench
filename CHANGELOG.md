@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.7.0 (2026-12-23)
+
 ### Added
 
 - ESP32-S3 and ESP32-C3: `b.board("esp32s3", ...)`, `b.board("esp32c3", ...)`.
