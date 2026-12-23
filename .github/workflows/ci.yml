@@ -201,12 +201,27 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
           PATH="$BIN:$PATH" npx esp-test-bench-conformance
 
+  # The documentation builds, strictly: a broken link, snippet or API marker fails it.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e python -r docs/requirements.txt
+      - run: mkdocs build --strict
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+
   # The one check to require in branch protection: it passes only when every
   # job above passed. It runs even when one of them failed or was cancelled
   # (a skipped required check would count as passed), and fails then.
   all-passed:
     name: all checks passed
-    needs: [test, packages, from-packages]
+    needs: [test, packages, from-packages, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

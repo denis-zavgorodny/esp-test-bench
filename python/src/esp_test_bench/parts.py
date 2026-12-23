@@ -52,17 +52,20 @@ class DigitalSource(Part):
 
     # Arrange: the level the board boots with (or gets now, once booted)
     def arrange_set(self, run: Run, level: int | bool) -> None:
+        """The level the board boots with, or gets now if it is booted."""
         self.level = bool(level)
         if run.booted:
             run.set_pin(self.pin, self.level)
 
     # Act
     def act_set(self, run: Run, level: int | bool) -> None:
+        """Drive the pin to `level` (0 or 1)."""
         run.stimulus()
         self.level = bool(level)
         run.set_pin(self.pin, self.level)
 
     def act_float(self, run: Run) -> None:
+        """Stop driving the pin. Not built yet: esp-emu cannot leave a pin undriven."""
         raise NotImplementedError("float() needs an engine that can leave a pin undriven; esp-emu-wasm cannot yet")
 
     # Assert
@@ -87,10 +90,12 @@ class Button(Part):
 
     # Act
     def act_press(self, run: Run) -> None:
+        """Press and hold the button."""
         run.stimulus()
         run.set_pin(self.pin, self._level(True))
 
     def act_release(self, run: Run) -> None:
+        """Let the button go."""
         run.stimulus()
         run.set_pin(self.pin, self._level(False))
 
@@ -119,11 +124,13 @@ class Led(Part):
 
     # Assert
     def assert_is_on(self, run: Run) -> None:
+        """The LED is on at the end of the act."""
         run.check()
         if not self._on(_level_at_end(run, self.pin)):
             raise AssertionError(f"the LED on GPIO{self.pin} is off at the end of the act")
 
     def assert_is_off(self, run: Run) -> None:
+        """The LED is off at the end of the act."""
         run.check()
         if self._on(_level_at_end(run, self.pin)):
             raise AssertionError(f"the LED on GPIO{self.pin} is on at the end of the act")
@@ -206,15 +213,18 @@ class Serial:
 
     # Arrange and Act: conditions to wait for
     def arrange_line(self, run: Run, text: str) -> Condition:
+        """A condition for boot(until=...) and run_until(...): a serial line containing `text`."""
         return serial_line(text, self.port)
 
     def arrange_line_matching(self, run: Run, regex: str) -> Condition:
+        """A condition: a serial line that matches `regex`."""
         return serial_line_matching(regex, self.port)
 
     act_line = arrange_line
     act_line_matching = arrange_line_matching
 
     def act_write(self, run: Run, text: str) -> None:
+        """Type `text` into the firmware's serial port; end a line with "\\n"."""
         run.stimulus()
         run.uart_write(text, self.port)
 
@@ -231,6 +241,7 @@ class Serial:
         raise AssertionError(f"no serial line during the act contains {text!r}" + self._seen(run))
 
     def assert_line_matching(self, run: Run, regex: str) -> dict[str, Any]:
+        """The first line of the act that matches `regex`."""
         import re
 
         run.check()
@@ -241,6 +252,7 @@ class Serial:
         raise AssertionError(f"no serial line during the act matches {regex!r}" + self._seen(run))
 
     def assert_never(self, run: Run, text: str) -> None:
+        """No line of the act contains `text`."""
         run.check()
         hits = [line for line in self._lines(run) if text in line["line"]]
         if hits:
@@ -274,10 +286,12 @@ class Board:
         run.host.call("reset")
 
     def act_power_off(self, run: Run) -> None:
+        """Cut the power: the chip is held in reset while emulated time goes on."""
         run.stimulus()
         run.host.call("power", on=False)
 
     def act_power_on(self, run: Run) -> None:
+        """Power back on: the firmware boots with a power-on reset."""
         run.stimulus()
         run.host.call("power", on=True)
 
@@ -311,6 +325,7 @@ class Board:
         raise AssertionError(f"the board did not {what}{when}" + (f"; restarts: {seen}" if seen else ""))
 
     def assert_never_restarted(self, run: Run) -> None:
+        """The board did not restart during the act."""
         run.check()
         restarts = run.act_records("restart")
         if restarts:

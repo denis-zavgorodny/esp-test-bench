@@ -1,0 +1,106 @@
+# Examples
+
+Each example is a complete PlatformIO project with its tests, in
+[`examples/`](https://github.com/denis-zavgorodny/esp-test-bench/tree/main/examples).
+CI runs them all. To run one:
+
+```sh
+git clone https://github.com/denis-zavgorodny/esp-test-bench
+cd esp-test-bench/examples/blink
+pip install "esp-test-bench[parallel]"
+pytest -n auto tests
+```
+
+## blink
+
+The smallest start: an LED that blinks 100 ms every second, and a button that
+switches to a fast blink. No network.
+
+=== "tests/test_blink.py"
+
+    ```python
+    --8<-- "examples/blink/tests/test_blink.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/blink/src/main.cpp"
+    ```
+
+## serial-cli
+
+A command line on the serial port: `led on`, `led off`, `led blink <ms>`,
+`status`. Half of the tests are about what the firmware must refuse.
+
+=== "tests/test_commands.py"
+
+    ```python
+    --8<-- "examples/serial-cli/tests/test_commands.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/serial-cli/src/main.cpp"
+    ```
+
+## button-report
+
+A press of the button is sent over HTTPS with its count; a failed report is
+tried once more. Tests cover debouncing, the retry, a server the firmware must
+not trust, a reset and a power cut.
+
+=== "tests/test_button_report.py"
+
+    ```python
+    --8<-- "examples/button-report/tests/test_button_report.py"
+    ```
+
+=== "tests/conftest.py"
+
+    ```python
+    --8<-- "examples/button-report/tests/conftest.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/button-report/src/main.cpp"
+    ```
+
+## retry-backoff
+
+Readings every 30 s over HTTPS, retried 2, 4 and 8 s after a failure, then
+dropped. One test shows a detail that is easy to miss in review: a try that
+times out lasts longer than the first backoff, so the first retry goes at
+once.
+
+=== "tests/test_retries.py"
+
+    ```python
+    --8<-- "examples/retry-backoff/tests/test_retries.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/retry-backoff/src/main.cpp"
+    ```
+
+## heartbeat-watchdog
+
+A heartbeat every 10 s, and a restart when none has been delivered for 60 s.
+A minute of firmware time passes in seconds.
+
+=== "tests/test_watchdog.py"
+
+    ```python
+    --8<-- "examples/heartbeat-watchdog/tests/test_watchdog.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/heartbeat-watchdog/src/main.cpp"
+    ```

@@ -15,6 +15,7 @@ def device(b):
     b.network(internet=False)
 
 
+# --8<-- [start:untrusted]
 @bench
 def device_with_untrusted_server(b):
     """The same device, but the server's certificate comes from a CA the firmware does not trust."""
@@ -23,3 +24,4 @@ def device_with_untrusted_server(b):
     b.part("led", parts.Led(pin=2))
     b.service("api", services.Https("10.0.2.1", ca=b.foreign_ca))
     b.network(internet=False)
+# --8<-- [end:untrusted]

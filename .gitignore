@@ -13,3 +13,6 @@ __pycache__/
 .vscode/
 # Package builds (scripts/build-packages.ts)
 /build/
+
+# MkDocs output (mkdocs build)
+/site/

@@ -91,7 +91,7 @@ class Https:
 
     def arrange_respond(self, run: Run, method: str, path: str, status: int = 200, json: Any = None,
                         body: str | None = None, times: int | None = None, delay: Any = None) -> None:
-        """Answer `method path`. Answers are matched in order; `times` limits how many requests one serves."""
+        """Answer `method path` with `status` and a `json` or text `body`. Answers are matched in order; `times` limits how many requests one serves. `delay` is not built yet."""
         if delay is not None:
             raise NotImplementedError("respond(delay=...) is not built yet")
         rule: dict[str, Any] = {"method": method, "path": path, "status": status}
@@ -112,7 +112,9 @@ class Https:
 
     # --- Act
 
-    act_received = arrange_received
+    def act_received(self, run: Run, method: str, path: str, json: Any = None) -> Condition:
+        """A condition for run_until(...): this request arrives."""
+        return http_request(self.name, method, path, json)
 
     def act_fail(self, run: Run, how: int | str) -> None:
         """From now on answer every request with status `how`, or "reset" or "timeout"."""

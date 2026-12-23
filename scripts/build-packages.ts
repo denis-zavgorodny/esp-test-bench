@@ -27,6 +27,7 @@ const PACKAGES = ['engine-api', 'engine-esp-emu-wasm', 'core', 'conformance'];
 /** What the Python package carries: the host and the default engine. */
 const BUNDLED = ['engine-api', 'engine-esp-emu-wasm', 'core'];
 const REPOSITORY_URL = 'https://github.com/denis-zavgorodny/esp-test-bench';
+const DOCS_URL = 'https://denis-zavgorodny.github.io/esp-test-bench/';
 const REPOSITORY = { type: 'git', url: `git+${REPOSITORY_URL}.git` };
 
 const windows = process.platform === 'win32';
@@ -61,7 +62,7 @@ function publishedManifest(name: string, source: any, v: string): any {
     engines: { node: '>=22.18' },
     exports: { '.': { types: './src/index.d.ts', default: './src/index.js' } },
     files: ['src/**/*.js', 'src/**/*.d.ts', 'README.md', 'LICENSE', 'NOTICE'],
-    homepage: `${REPOSITORY_URL}#readme`,
+    homepage: DOCS_URL,
     keywords: ['esp32', 'esp-idf', 'arduino', 'platformio', 'emulator', 'testing', 'e2e'],
     publishConfig: { access: 'public' },
   };

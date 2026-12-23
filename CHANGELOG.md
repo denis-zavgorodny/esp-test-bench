@@ -5,6 +5,16 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- A documentation site, https://denis-zavgorodny.github.io/esp-test-bench/
+  (MkDocs Material on GitHub Pages): getting started, guides to writing
+  tests, parts, servers, chips and CI, the examples with their sources, and
+  how it works. The reference tables are generated from the code, and the
+  code shown comes from the examples' files, so neither can drift from what
+  CI runs. CI builds the site strictly; every push to main publishes it.
+- Docstrings for every method a test calls.
+
 ## 0.7.0 (2026-12-23)
 
 ### Added

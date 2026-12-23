@@ -13,6 +13,7 @@ def test_the_led_is_on_once_wifi_is_connected(device):
         then.led.is_on()
 
 
+# --8<-- [start:press]
 def test_a_press_is_reported_with_its_count(device):
     with device.arrange() as given:
         given.api.respond("POST", "/presses", status=200)
@@ -24,8 +25,10 @@ def test_a_press_is_reported_with_its_count(device):
 
     with device.assert_() as then:
         then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+# --8<-- [end:press]
 
 
+# --8<-- [start:bounce]
 def test_contact_bounce_counts_as_one_press(device):
     with device.arrange() as given:
         given.api.respond("POST", "/presses", status=200)
@@ -41,6 +44,7 @@ def test_contact_bounce_counts_as_one_press(device):
     with device.assert_() as then:
         then.serial.never("Pressed, count=2")
         then.api.received("POST", "/presses", json={"count": 1}, within="3s")
+# --8<-- [end:bounce]
 
 
 def test_a_failed_report_is_tried_again_a_second_later(device):
@@ -73,6 +77,7 @@ def test_a_report_that_fails_twice_is_given_up(device):
         then.serial.contains("report count=1 given up")
 
 
+# --8<-- [start:tls]
 def test_a_server_with_an_untrusted_certificate_gets_nothing(device_with_untrusted_server):
     with device_with_untrusted_server.arrange() as given:
         given.api.respond("POST", "/presses", status=200)
@@ -85,6 +90,7 @@ def test_a_server_with_an_untrusted_certificate_gets_nothing(device_with_untrust
     with device_with_untrusted_server.assert_() as then:
         then.api.tls_refused()
         then.api.never("POST", "/presses")
+# --8<-- [end:tls]
 
 
 def test_a_reset_starts_the_count_again(device):

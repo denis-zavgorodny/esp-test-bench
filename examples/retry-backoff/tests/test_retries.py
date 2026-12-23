@@ -1,6 +1,7 @@
 """Readings, their retries with backoff, and when they are given up."""
 
 
+# --8<-- [start:headers]
 def test_a_reading_goes_out_as_json_once_wifi_is_up(station):
     with station.arrange() as given:
         given.api.respond("POST", "/readings", status=201)
@@ -12,8 +13,10 @@ def test_a_reading_goes_out_as_json_once_wifi_is_up(station):
     with station.assert_() as then:
         then.api.received("POST", "/readings", json={"seq": 1},
                           headers={"Content-Type": "application/json"}, within="3s")
+# --8<-- [end:headers]
 
 
+# --8<-- [start:schedule]
 def test_readings_go_out_every_30_seconds(station):
     with station.arrange() as given:
         given.api.respond("POST", "/readings", status=201)
@@ -25,8 +28,10 @@ def test_readings_go_out_every_30_seconds(station):
     with station.assert_() as then:
         then.api.gaps("/readings").approx(["30s", "30s"], tolerance="500ms")
         then.api.received("POST", "/readings", json={"seq": 3})
+# --8<-- [end:schedule]
 
 
+# --8<-- [start:retried]
 def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):
     with station.arrange() as given:
         given.api.respond("POST", "/readings", status=500, times=3)
@@ -39,6 +44,7 @@ def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):
     with station.assert_() as then:
         then.api.gaps("/readings", first=4).approx(["2s", "4s", "8s"], tolerance="500ms")
         assert len(then.api.requests("POST", "/readings", json={"seq": 1})) == 4
+# --8<-- [end:retried]
 
 
 def test_a_reading_is_dropped_after_three_retries(station):
@@ -68,6 +74,7 @@ def test_a_drop_does_not_move_the_schedule(station):
         then.api.received("POST", "/readings", json={"seq": 2}, within="31s")
 
 
+# --8<-- [start:timeout]
 def test_a_server_that_never_answers_is_given_up_on_after_3_seconds(station):
     # A try that times out lasts longer than the first 2 s backoff, which is
     # counted from the try's start: the first retry goes as soon as it ends.
@@ -82,3 +89,4 @@ def test_a_server_that_never_answers_is_given_up_on_after_3_seconds(station):
     with station.assert_() as then:
         then.serial.contains("seq=1 failed: read Timeout")
         then.api.gaps("/readings", first=4).approx(["4s", "4s", "8s"], tolerance="500ms")
+# --8<-- [end:timeout]

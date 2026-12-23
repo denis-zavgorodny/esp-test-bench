@@ -1,0 +1,69 @@
+# Reference
+
+These tables are generated from the code when the site is built. A method of a
+part or service is offered in one phase: `act_click` in the code is
+`when.button.click(...)` in a test.
+
+## The bench
+
+In `conftest.py`, inside a `@bench` fixture (`def device(b): ...`):
+
+<!-- api: bench -->
+
+## The phases
+
+<!-- api: phases -->
+
+## Parts
+
+### Button
+
+`parts.Button(pin, active_low=True)`
+
+<!-- api: parts.Button -->
+
+### DigitalSource
+
+`parts.DigitalSource(pin, level=0)`
+
+<!-- api: parts.DigitalSource -->
+
+### Led
+
+`parts.Led(pin)`
+
+<!-- api: parts.Led -->
+
+<!-- api: parts.Pattern -->
+
+### serial (built in)
+
+<!-- api: parts.Serial -->
+
+### board (built in)
+
+<!-- api: parts.Board -->
+
+## Services
+
+### Https
+
+`services.Https(hostname, port=443, ca=b.test_ca, certificate=None)`
+
+<!-- api: services.Https -->
+
+<!-- api: services.Gaps -->
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `PhaseError` | A test breaks the Arrange / Act / Assert rules; raised before the engine starts when it can be seen in the source |
+| `ArrangeError` | Arrange cannot get the board ready (`boot(until=...)` timed out, wrong chip); the test is reported as an error |
+| `FirmwareFault` | The firmware crashed; the message has the fault and its backtrace |
+| `AssertionError` | A check failed; the message says what it measured, the timeline follows |
+
+## Durations
+
+`"500us"`, `"200ms"`, `"3s"`, `"1.5 s"`, `"2min"`, or a number of seconds.
+Tolerances are a percentage (`"5%"`) or a duration (`"15ms"`).

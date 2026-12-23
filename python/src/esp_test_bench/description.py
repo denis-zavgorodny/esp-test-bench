@@ -60,6 +60,7 @@ class Description:
     # --- the calls a @bench function makes
 
     def board(self, chip: str, firmware: dict[str, Any]) -> None:
+        """The board: its chip ("esp32", "esp32s3" or "esp32c3") and its firmware, platformio(...) or image(...)."""
         if self.firmware is not None:
             raise ValueError("one board per bench for now")
         if chip not in CHIPS:
@@ -67,6 +68,7 @@ class Description:
         self.chip, self.firmware = chip, firmware
 
     def part(self, name: str, model: Part) -> None:
+        """Wire a part to the board; tests reach it by `name`: `when.<name>.click()`."""
         self._name_free(name)
         chip = self.chip or "esp32"
         for pin in (*model.drives, *model.reads):
@@ -84,16 +86,19 @@ class Description:
         self.wifi_network = {"ssid": ssid, "password": password}
 
     def service(self, name: str, model: Https) -> None:
+        """Put a server on the bench network; tests reach it by `name`: `given.<name>.respond(...)`."""
         self._name_free(name)
         model.name = name
         self.models[name] = model
 
     def network(self, internet: bool = False) -> None:
+        """The bench network. Only the bench's own services are on it; internet=True is not supported."""
         if internet:
             raise NotImplementedError("internet access from the bench is not supported")
 
     @property
     def test_ca(self) -> Any:
+        """The project\'s test CA: the bench\'s servers get certificates from it, and the test build trusts it (ETB_CA_PEM)."""
         return TEST_CA
 
     @property
