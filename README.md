@@ -171,7 +171,7 @@ exactly what the act produced.
 | **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
 | **board** | | `board.reset()`, `power_off()`, `power_on()`, `power_cycle(off="5s")` | `board.restarted(reason=, within=)`, `never_restarted()`, `restarts()` |
 
-On the bench: `b.board(chip, firmware=platformio(...) | image("merged.bin", elf=...))`,
+On the bench: `b.board("esp32" | "esp32s3" | "esp32c3", firmware=platformio(...) | image("merged.bin", elf=...))`,
 `b.part(name, parts.Button | parts.Led | parts.DigitalSource)`,
 `b.service(name, services.Https(ip, ca=b.test_ca | b.foreign_ca))`,
 `b.wifi(ssid, password)`. A test that needs more than one Act says why:
@@ -197,7 +197,9 @@ CA.
 
 ## Limitations
 
-- **ESP32 only** (the classic one). ESP32-S3 and C3 are next.
+- **Chips: ESP32, ESP32-S3 and ESP32-C3** (`b.board("esp32" | "esp32s3" |
+  "esp32c3", ...)`). Each passes the engine conformance suite; the gaps it
+  finds are below.
 - **Tested with Arduino-ESP32** on PlatformIO. A ready image from ESP-IDF
   should work through `image(...)`, but no example covers it yet.
 - **Servers by IPv4 address.** No bench DNS or SNTP yet, so the test build
@@ -206,9 +208,17 @@ CA.
   bring it back ([`spike/wifi-drop.ts`](spike/wifi-drop.ts)).
 - **No I2C, SPI, 1-Wire or analog parts** yet; esp-emu has a co-simulation
   bus for them.
-- Known engine gaps, reported by the conformance suite: a connection to an
-  address with no service hangs instead of being refused, and
-  `INPUT_PULLDOWN` reads high on an undriven pin.
+- Known engine gaps (esp-emu 1.6.0), reported by the conformance suite:
+
+  | Gap | ESP32 | S3 | C3 |
+  | --- | :---: | :---: | :---: |
+  | A connection to an address with no service hangs instead of being refused | ✗ | ✗ | ✗ |
+  | `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
+  | `esp_restart()` resets only after 1 s, as a watchdog reset (`ESP_RST_WDT`) | | ✗ | |
+  | After `esp_restart()`, the firmware crashes when it starts Wi-Fi again | | ✗ | ✗ |
+
+  A reset (`when.board.reset()`) or a power cycle brings Wi-Fi up again on
+  every chip.
 
 ## How it works
 

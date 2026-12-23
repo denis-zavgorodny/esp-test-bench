@@ -356,3 +356,21 @@ def test_board_is_a_reserved_name():
     d = Description()
     with pytest.raises(ValueError):
         d.part("board", parts.Led(pin=2))
+
+
+@pytest.mark.parametrize("chip, pin, error", [
+    ("esp32c3", 25, "the esp32c3 has no GPIO25"),
+    ("esp32s3", 23, "the esp32s3 has no GPIO23"),
+    ("esp32s3", 27, "GPIO27 of the esp32s3 wires its SPI flash"),
+    ("esp32", 6, "GPIO6 of the esp32 wires its SPI flash"),
+])
+def test_a_part_on_a_pin_the_chip_does_not_offer_is_refused(chip, pin, error):
+    d = Description()
+    d.board(chip, firmware={"kind": "image", "chip": chip, "flash": "x"})
+    with pytest.raises(ValueError, match=error):
+        d.part("led", parts.Led(pin=pin))
+
+
+def test_a_chip_the_bench_does_not_run_is_refused():
+    with pytest.raises(ValueError, match="the bench runs esp32, esp32s3, esp32c3"):
+        Description().board("esp32c6", firmware={})

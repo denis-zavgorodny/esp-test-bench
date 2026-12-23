@@ -49,9 +49,14 @@ interface EspEmuModule {
   WasmEmulator: new (chip: string) => WasmEmulator;
 }
 
-const CHIPS = ['esp32'] as const;
-/** GPIO 6-11 of the classic ESP32 wire the SPI flash; they are not the firmware's pins. */
-const FLASH_PINS = new Set([6, 7, 8, 9, 10, 11]);
+const CHIPS = ['esp32', 'esp32s3', 'esp32c3'] as const;
+type Chip = (typeof CHIPS)[number];
+/** Each chip's GPIOs, and those that wire its SPI flash: they are not the firmware's pins. */
+const CHIP_PINS: Record<Chip, { count: number; flash: ReadonlySet<number> }> = {
+  esp32: { count: 40, flash: new Set([6, 7, 8, 9, 10, 11]) },
+  esp32s3: { count: 49, flash: new Set([26, 27, 28, 29, 30, 31, 32]) },
+  esp32c3: { count: 22, flash: new Set([12, 13, 14, 15, 16, 17]) },
+};
 const NET_TCP_OPEN = 1;
 const NET_TCP_DATA = 2;
 const NET_TCP_CLOSE = 3;
@@ -175,8 +180,11 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
 
   private readonly epochMs: number;
 
-  constructor(emu: WasmEmulator, startupLogs: Array<[LogLevel, string]>, epochMs: number) {
+  private readonly pins: (typeof CHIP_PINS)[Chip];
+
+  constructor(emu: WasmEmulator, chip: Chip, startupLogs: Array<[LogLevel, string]>, epochMs: number) {
     this.emu = emu;
+    this.pins = CHIP_PINS[chip];
     this.pendingLogs = startupLogs;
     this.epochMs = epochMs;
   }
@@ -246,11 +254,11 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   private collectPinChanges(at: Microseconds, events: EngineEvent[]): void {
     const [outLo = 0, outHi = 0, enLo = 0, enHi = 0] = this.emu.gpio_state();
     const next = new Map<Pin, boolean>();
-    for (let pin = 0; pin < 40; pin++) {
+    for (let pin = 0; pin < this.pins.count; pin++) {
       const word = pin < 32 ? 0 : 1;
       const bit = pin % 32;
       const enabled = (((word ? enHi : enLo) >>> bit) & 1) === 1;
-      if (!enabled || FLASH_PINS.has(pin)) continue;
+      if (!enabled || this.pins.flash.has(pin)) continue;
       const level = (((word ? outHi : outLo) >>> bit) & 1) === 1;
       next.set(pin, level);
       if (this.outputs.get(pin) !== level) events.push({ kind: 'pin', at, pin, level });
@@ -315,7 +323,7 @@ const plugin: EnginePlugin = {
       emu.net_enable(true);
       return emu;
     });
-    return new EspEmuWasmEngine(emu, logs, epochMs);
+    return new EspEmuWasmEngine(emu, firmware.chip as Chip, logs, epochMs);
   },
 };
 
