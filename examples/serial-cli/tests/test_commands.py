@@ -41,6 +41,7 @@ def test_led_blink_blinks_with_the_given_period(device):
         then.led.pattern(over="2s").is_blink(on="250ms", period="500ms")
 
 
+# --8<-- [start:status]
 def test_status_tells_what_the_led_does(device):
     with device.arrange() as given:
         given.boot(until=given.serial.line("ready"))
@@ -52,6 +53,7 @@ def test_status_tells_what_the_led_does(device):
 
     with device.assert_() as then:
         then.serial.line_matching(r"^status led=blink 800 uptime=\d+$")
+# --8<-- [end:status]
 
 
 def test_a_period_out_of_range_is_refused(device):

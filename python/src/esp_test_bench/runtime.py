@@ -263,6 +263,7 @@ class When(PhaseObject):
     phase = "act"
 
     def run_for(self, duration: str | float) -> None:
+        """Let `duration` of emulated time pass ("3s", "200ms", or seconds)."""
         self._run.run_for(micros(duration))
 
     def run_until(self, condition: Condition, timeout: str | float) -> dict[str, Any] | None:

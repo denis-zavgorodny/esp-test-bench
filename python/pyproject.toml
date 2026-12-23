@@ -29,6 +29,7 @@ esp-test-bench = "esp_test_bench.cli:main"
 esp_test_bench = "esp_test_bench.plugin"
 
 [project.urls]
+Documentation = "https://esp-test-bench.dev/"
 Source = "https://github.com/denis-zavgorodny/esp-test-bench"
 
 [tool.setuptools.packages.find]

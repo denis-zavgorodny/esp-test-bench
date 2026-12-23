@@ -1,0 +1,66 @@
+site_name: esp-test-bench
+site_description: End-to-end tests for ESP32 firmware, without the board.
+site_url: https://esp-test-bench.dev/
+repo_url: https://github.com/denis-zavgorodny/esp-test-bench
+repo_name: esp-test-bench
+edit_uri: edit/main/docs/
+copyright: Apache-2.0 · Unofficial, not affiliated with or endorsed by Espressif Systems.
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  icon:
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+# Builds the API tables from the code (<!-- api: ... --> markers).
+hooks:
+  - scripts/docs_hooks.py
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Writing tests: writing-tests.md
+      - Parts and the serial port: parts.md
+      - Servers and the network: network.md
+      - Chips: chips.md
+      - CI and parallel runs: ci.md
+  - Examples: examples.md
+  - Reference: reference.md
+  - How it works: how-it-works.md
+  - Changelog: changelog.md
