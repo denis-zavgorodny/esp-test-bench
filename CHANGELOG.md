@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.6.0 (2026-12-23)
+
 ### Added
 
 - `esp-test-bench init`: sets a PlatformIO project up for end-to-end tests.
