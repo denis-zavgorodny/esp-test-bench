@@ -6,6 +6,8 @@
  * Methods:
  *   ping                                   -> "pong"
  *   start {engine, firmware, wifi?, step_us?, epoch_ms?, services?, project?}
+ *                                          -> {engine, chip, flash, project, hosts}
+ *     services: HTTP(S) services; one with a `host` is found by that name through the bench's DNS
  *     firmware: {kind: "image", chip, flash, elf?} | {kind: "platformio", project, env}
  *   now                                    -> emulated µs
  *   phase {name}
@@ -32,7 +34,7 @@ import { Bench, BenchTimeout, FirmwareFault } from './bench.ts';
 import type { BenchRecord } from './recording.ts';
 import { foreignCa, projectCa } from './ca.ts';
 import { DEFAULT_WIFI, loadFirmware, type FirmwareSource } from './firmware.ts';
-import { httpService, type Service, type TlsOptions } from './services.ts';
+import { dnsService, httpService, type Service, type TlsOptions } from './services.ts';
 
 interface Request { jsonrpc: '2.0'; id: number | string; method: string; params?: Record<string, unknown> }
 
@@ -74,11 +76,14 @@ interface Rule {
 /** What the service does instead of its rules: answer every request with a status, reset, or stay silent. */
 type Failure = number | 'reset' | 'timeout';
 
-interface HttpServiceSpec {
+export interface HttpServiceSpec {
   type: 'http';
   name: string;
   ip?: string;
-  /** Name the firmware connects to, when it is not `ip`; goes in the certificate. */
+  /**
+   * Name the firmware connects to; goes in the certificate, and the bench's
+   * DNS answers it with `ip`, or with an address of its own if `ip` is left out.
+   */
   host?: string;
   port: number;
   /**
@@ -97,8 +102,44 @@ interface LiveService {
 
 const liveServices = new Map<string, LiveService>();
 
-async function buildServices(specs: HttpServiceSpec[] = [], project: string): Promise<Service[]> {
+/**
+ * Where names without an address of their own live: TEST-NET-2, a block
+ * reserved for documentation, so it is never a real server's address.
+ */
+const NAME_NET = '198.51.100.';
+
+/** The address each named service answers on: its own `ip`, or one from NAME_NET per name. */
+export function assignAddresses(specs: HttpServiceSpec[]): Record<string, string> {
+  const hosts: Record<string, string> = {};
+  for (const spec of specs) {
+    if (spec.host === undefined || spec.ip === undefined) continue;
+    const host = spec.host.toLowerCase();
+    if (hosts[host] !== undefined && hosts[host] !== spec.ip) {
+      throw new Error(`service ${spec.name}: ${spec.host} is already at ${hosts[host]}, not ${spec.ip}`);
+    }
+    hosts[host] = spec.ip;
+  }
+  const taken = new Set(specs.map((s) => s.ip).filter((ip) => ip !== undefined));
+  let next = 1;
+  for (const spec of specs) {
+    if (spec.host === undefined || spec.ip !== undefined) continue;
+    const host = spec.host.toLowerCase();
+    if (hosts[host] === undefined) {
+      while (taken.has(NAME_NET + next)) next++;
+      if (next > 254) throw new Error('too many named services');
+      hosts[host] = NAME_NET + next;
+      taken.add(hosts[host]);
+    }
+    spec.ip = hosts[host];
+  }
+  return hosts;
+}
+
+async function buildServices(specs: HttpServiceSpec[] = [], project: string):
+  Promise<{ services: Service[]; hosts: Record<string, string> }> {
   liveServices.clear();
+  specs = specs.map((spec) => ({ ...spec }));
+  const hosts = assignAddresses(specs);
   const services: Service[] = [];
   for (const spec of specs) {
     let tls: TlsOptions | undefined;
@@ -140,7 +181,9 @@ async function buildServices(specs: HttpServiceSpec[] = [], project: string): Pr
       },
     }));
   }
-  return services;
+  // Last, so a service of the test's own on port 53 comes first.
+  services.push(dnsService({ hosts }));
+  return { services, hosts };
 }
 
 const visible = (records: BenchRecord[]) => records.filter((r) => r.kind !== 'engine_log');
@@ -164,11 +207,12 @@ async function main(): Promise<void> {
       const wifi = p.wifi ?? DEFAULT_WIFI;
       const firmware = await loadFirmware(p.firmware as FirmwareSource, wifi);
       const project = firmware.project ?? p.project ?? process.cwd();
+      const { services, hosts } = await buildServices(p.services, project);
       bench = await Bench.start({
         engine: p.engine ?? 'esp-emu-wasm', firmware: firmware.image,
-        wifi, stepUs: p.step_us, epochMs: p.epoch_ms, services: await buildServices(p.services, project),
+        wifi, stepUs: p.step_us, epochMs: p.epoch_ms, services,
       });
-      return { engine: bench.engine.info, chip: firmware.image.chip, flash: firmware.flashPath, project };
+      return { engine: bench.engine.info, chip: firmware.image.chip, flash: firmware.flashPath, project, hosts };
     },
     now: () => need().now(),
     phase: (p) => need().phase(p.name),

@@ -110,8 +110,10 @@ static const char *const ROOT_CA = ETB_CA_PEM;
 #endif
 ```
 
-Servers on the bench have IPv4 addresses (there is no bench DNS yet), so point
-the test build at one:
+The bench's DNS finds its servers by the names the firmware already uses
+(see [Host names and DNS](network.md#host-names-and-dns)), so the test build
+keeps the production URL. If yours lives in `secrets.h`, give the test build
+the same one:
 
 ```ini
 [env:bench]
@@ -119,7 +121,7 @@ build_flags =
     ${env:esp32dev.build_flags}
     -D BENCH_BUILD
     -I .esp-test-bench/include
-    -D REPORT_URL=\"https://10.0.2.1/readings\"
+    -D REPORT_URL=\"https://api.example.com/readings\"
 ```
 
 `.esp-test-bench/` holds test-only keys: `init` put it in `.gitignore`.
@@ -142,7 +144,7 @@ def device(b):
     b.board("esp32", firmware=platformio(PROJECT, env="bench"))
     b.part("button", parts.Button(pin=4))
     b.part("led", parts.Led(pin=2))
-    b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+    b.service("api", services.Https("api.example.com", ca=b.test_ca))
 ```
 
 Each test that takes `device` gets a fresh board with this wiring.

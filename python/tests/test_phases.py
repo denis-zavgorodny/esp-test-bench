@@ -304,6 +304,36 @@ def test_a_service_with_the_foreign_ca_asks_the_host_for_it():
         services.Https("10.0.2.1", ca="my-ca.pem")
 
 
+def test_a_service_by_host_name_is_found_through_the_bench_dns():
+    d = Description()
+    d.board("esp32", firmware=image("merged.bin"))
+    d.service("api", services.Https("API.Example.com"))
+    d.service("plain", services.Https("api.example.com", port=8080))
+    d.service("byip", services.Https("10.0.2.1"))
+    specs = {s["name"]: (s.get("host"), s.get("ip"), s["port"]) for s in d.start_params()["services"]}
+    assert specs == {"api": ("api.example.com", None, 443), "plain": ("api.example.com", None, 8080),
+                     "byip": (None, "10.0.2.1", 443)}
+
+
+@pytest.mark.parametrize("host, error", [
+    ("https://api.example.com/x", "not a URL"),
+    ("api.example.com:8443", "port=..."),
+    ("api_example.com", "not a host name"),
+    ("-api.example.com", "not a host name"),
+    ("", "not a host name"),
+])
+def test_a_host_name_must_be_one(host, error):
+    with pytest.raises(ValueError, match=error):
+        services.Https(host)
+
+
+def test_two_services_cannot_share_a_host_and_port():
+    d = Description()
+    d.service("api", services.Https("api.example.com"))
+    with pytest.raises(ValueError, match="both at api.example.com:443"):
+        d.service("again", services.Https("API.example.com"))
+
+
 def test_tls_refused_needs_a_broken_off_handshake():
     failed = {"at": 500_000, "kind": "tls_handshake_failed", "service": "api", "reason": "ERR_SSL_TLSV1_ALERT_UNKNOWN_CA"}
     bench, _, _ = make([failed])

@@ -5,7 +5,7 @@
         b.board("esp32", firmware=platformio(env="bench"))
         b.part("button", parts.Button(pin=4))
         b.part("led", parts.Led(pin=2))
-        b.service("api", services.Https("10.0.2.1"))
+        b.service("api", services.Https("api.example.com"))
 
 pytest gets a fixture of the same name, built fresh for every test.
 """
@@ -88,6 +88,10 @@ class Description:
     def service(self, name: str, model: Https) -> None:
         """Put a server on the bench network; tests reach it by `name`: `given.<name>.respond(...)`."""
         self._name_free(name)
+        where = (model.host or model.ip, model.port)
+        for other_name, other in self.models.items():
+            if isinstance(other, Https) and (other.host or other.ip, other.port) == where:
+                raise ValueError(f"services {other_name} and {name} are both at {where[0]}:{where[1]}")
         model.name = name
         self.models[name] = model
 

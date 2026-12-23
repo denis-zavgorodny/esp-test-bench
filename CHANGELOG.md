@@ -5,6 +5,28 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- Bench DNS: a service can be given the host name the firmware already
+  uses, `services.Https("api.example.com")`, so the test build keeps the
+  production URL. The bench answers DNS on port 53 of any address; a
+  service's name resolves to an address of its own (from `198.51.100.0/24`,
+  reserved for documentation), and its certificate is issued for the name.
+  Lookups are recorded and shown in the failure timeline.
+- Core: `dnsService({ hosts })`; the host's `start` assigns addresses to
+  named services and returns them as `hosts`.
+- Conformance: a required case for a name resolved by the bench DNS and a
+  service off the firmware's subnet; the `etb-probe` firmware has a `dns`
+  command.
+
+### Changed
+
+- A name no bench service has now gets "no such name" at once, where the
+  firmware used to wait about 7 s for its DNS queries to time out.
+- `services.Https` rejects a URL or a host with a port in place of a host
+  name, and two services on the same host and port.
+- The examples use `api.example.com` instead of `10.0.2.1`.
+
 ## 0.7.1 (2026-12-23)
 
 ### Added

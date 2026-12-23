@@ -146,9 +146,9 @@ def device(b):
     # What is wired to it (from esp_test_bench import parts):
     #   b.part("button", parts.Button(pin=4))
     #   b.part("led", parts.Led(pin=2))
-    # The servers it talks to (from esp_test_bench import services); point the
-    # test build at their address in [env:{BENCH_ENV}]:
-    #   b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+    # The servers it talks to (from esp_test_bench import services), by the host
+    # name the firmware already uses; the bench's DNS sends it to them:
+    #   b.service("api", services.Https("api.example.com", ca=b.test_ca))
 '''
 
 

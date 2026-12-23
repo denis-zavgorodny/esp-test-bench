@@ -48,6 +48,12 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
         return f"{record['service']:<9} {record['method']} {record['path']} {body}"
     if kind == "tcp_open" and not record.get("accepted", True):
         return f"network   refused TCP to {record['ip']}:{record['port']} (no service there)"
+    if kind == "dns":
+        if not record["known"]:
+            return f"dns       {record['name']}: no such name on the bench (no service has it)"
+        if record["answer"] is not None:
+            return f"dns       {record['name']} -> {record['answer']}"
+        return None  # a known name asked for a record type it has none of, such as AAAA
     if kind == "tls_handshake_failed":
         return f"{record['service']:<9} TLS handshake broken off ({record['reason']})"
     if kind == "power":

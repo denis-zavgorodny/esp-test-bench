@@ -108,14 +108,15 @@ static const char *const ROOT_CA = ETB_CA_PEM;
 #endif
 ```
 
-and point its servers at the bench by IPv4 address in `[env:bench]`:
+and keep its production URL: the bench's DNS sends `api.example.com` to the
+bench's server. If the URL lives in `secrets.h`, repeat it in `[env:bench]`:
 
 ```ini
 build_flags =
     ${env:esp32dev.build_flags}
     -D BENCH_BUILD
     -I .esp-test-bench/include
-    -D REPORT_URL=\"https://10.0.2.1/readings\"
+    -D REPORT_URL=\"https://api.example.com/readings\"
 ```
 
 **3. Describe the bench** in `tests/conftest.py`: the board, what is wired
@@ -134,7 +135,7 @@ def device(b):
     b.board("esp32", firmware=platformio(PROJECT, env="bench"))
     b.part("button", parts.Button(pin=4))
     b.part("led", parts.Led(pin=2))
-    b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+    b.service("api", services.Https("api.example.com", ca=b.test_ca))
 ```
 
 **4. Write a test** in `tests/test_*.py`, and run `pytest -n auto tests`.
@@ -175,7 +176,7 @@ exactly what the act produced.
 
 On the bench: `b.board("esp32" | "esp32s3" | "esp32c3", firmware=platformio(...) | image("merged.bin", elf=...))`,
 `b.part(name, parts.Button | parts.Led | parts.DigitalSource)`,
-`b.service(name, services.Https(ip, ca=b.test_ca | b.foreign_ca))`,
+`b.service(name, services.Https("api.example.com" | ip, ca=b.test_ca | b.foreign_ca))`,
 `b.wifi(ssid, password)`. A test that needs more than one Act says why:
 `@multi_act(reason="...")`.
 
@@ -204,8 +205,8 @@ CA.
   finds are below.
 - **Tested with Arduino-ESP32** on PlatformIO. A ready image from ESP-IDF
   should work through `image(...)`, but no example covers it yet.
-- **Servers by IPv4 address.** No bench DNS or SNTP yet, so the test build
-  points the firmware at `10.0.2.x`.
+- **No SNTP yet.** The bench's DNS answers the names of its own servers;
+  `pool.ntp.org` and other names get "no such name".
 - **No Wi-Fi drop.** esp-emu 1.6.0 cannot take the access point away and
   bring it back ([`spike/wifi-drop.ts`](spike/wifi-drop.ts)).
 - **No I2C, SPI, 1-Wire or analog parts** yet; esp-emu has a co-simulation
@@ -239,7 +240,7 @@ gap.
 | Path | What |
 | --- | --- |
 | `python` | The pytest plugin: the `bench` fixture and the Arrange / Act / Assert gate. |
-| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS), and the JSON-RPC host. |
+| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS, DNS), and the JSON-RPC host. |
 | `packages/engine-api` | The engine contract: neutral types and capabilities. |
 | `packages/engine-esp-emu-wasm` | Engine plugin: esp-emu's WebAssembly build. |
 | `packages/conformance` | Engine conformance suite and its reference firmware. |

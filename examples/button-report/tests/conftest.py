@@ -11,7 +11,7 @@ def device(b):
     b.board("esp32", firmware=platformio(PROJECT, env="bench"))
     b.part("button", parts.Button(pin=4))
     b.part("led", parts.Led(pin=2))
-    b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+    b.service("api", services.Https("api.example.com", ca=b.test_ca))
     b.network(internet=False)
 
 
@@ -22,6 +22,6 @@ def device_with_untrusted_server(b):
     b.board("esp32", firmware=platformio(PROJECT, env="bench"))
     b.part("button", parts.Button(pin=4))
     b.part("led", parts.Led(pin=2))
-    b.service("api", services.Https("10.0.2.1", ca=b.foreign_ca))
+    b.service("api", services.Https("api.example.com", ca=b.foreign_ca))
     b.network(internet=False)
 # --8<-- [end:untrusted]
