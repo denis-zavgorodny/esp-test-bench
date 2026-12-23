@@ -9,6 +9,9 @@
 //                        ETB tcp reply <line> | ETB tcp error <what>
 //   udp <ip> <port>      sends "ping" from port 40000, prints the reply:
 //                        ETB udp reply <text> from <ip>:<port> | ETB udp timeout
+//   dns <host>           resolves a name with WiFi.hostByName():
+//                        ETB dns <host> <a.b.c.d> | ETB dns <host> error
+//                        (each line ends with " server <the DNS server's IP>")
 //   select <ms>          select() on an idle UDP socket with a timeout:
 //                        ETB select returned <n> after <ms> ms
 //   restart              ESP.restart()
@@ -90,6 +93,15 @@ static void handle(const String &cmd) {
         }
         udp.stop();
         Serial.println("ETB udp timeout");
+    } else if (cmd.startsWith("dns ")) {
+        const String host = cmd.substring(4);
+        IPAddress ip;
+        const String server = WiFi.dnsIP().toString();
+        if (WiFi.hostByName(host.c_str(), ip) == 1) {
+            Serial.printf("ETB dns %s %s server %s\n", host.c_str(), ip.toString().c_str(), server.c_str());
+        } else {
+            Serial.printf("ETB dns %s error server %s\n", host.c_str(), server.c_str());
+        }
     } else if (cmd.startsWith("select ")) {
         const long timeoutMs = cmd.substring(7).toInt();
         const int fd = socket(AF_INET, SOCK_DGRAM, 0);

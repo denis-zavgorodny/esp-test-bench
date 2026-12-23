@@ -15,13 +15,16 @@ put on it. The firmware's test build joins the access point with
 @bench
 def device(b):
     b.board("esp32", firmware=platformio(PROJECT, env="bench"))
-    b.service("api", services.Https("10.0.2.1", ca=b.test_ca))
+    b.service("api", services.Https("api.example.com", ca=b.test_ca))
 ```
 
 `services.Https(hostname, port=443, ca=b.test_ca, certificate=None)`:
 
-- `hostname` is an IPv4 address: there is no bench DNS yet, so the test build
-  points the firmware at it (`-D REPORT_URL=\"https://10.0.2.1/...\"`).
+- `hostname` is the name the firmware connects to, the same as in its
+  production URL: `https://api.example.com/...` needs no change for the
+  test build. The bench's DNS answers that name with the service's address
+  (see [Host names and DNS](#host-names-and-dns)). An IPv4 address works
+  too, for firmware that connects to one.
 - `ca=b.test_ca`: the server's certificate comes from the project's test CA,
   which the test build trusts as `ETB_CA_PEM`. The CA is made once per
   project and kept in `.esp-test-bench/`.
@@ -31,6 +34,30 @@ def device(b):
   that trusts something else.
 
 <!-- api: services.Https -->
+
+## Host names and DNS
+
+The bench network runs its own DNS server. It answers on port 53 of any
+address, so it does not matter which server the firmware was told to ask:
+
+- a name a service was given resolves to that service. Names get addresses
+  from `198.51.100.0/24`, a block reserved for documentation; two services on
+  one name (on different ports) share an address;
+- any other name gets "no such name" at once, so the firmware fails fast
+  instead of waiting seconds for an answer that never comes.
+
+Every lookup is in the recording, and the failure timeline shows it:
+
+```text
++0.051 s  dns       api.example.com -> 198.51.100.1
++1.016 s  api       POST /presses {"count":1}
++4.200 s  dns       pool.ntp.org: no such name on the bench (no service has it)
+```
+
+What stays different in the test build is the root CA: the firmware must
+trust the bench's test CA (`ETB_CA_PEM`) instead of the production one,
+because no test can present a certificate signed by a real CA. Wi-Fi can
+keep the production network's name with `b.wifi(ssid, password)`.
 
 ## Answers
 

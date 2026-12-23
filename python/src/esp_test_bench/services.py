@@ -3,12 +3,17 @@
 `Https` is an HTTPS server on the bench network. In Arrange it is given
 answers, in Act it can be made to fail, and in Assert its requests are
 checked. Requests are recorded with their emulated time.
+
+The bench network has its own DNS: a service given a host name is found by
+that name, so the firmware keeps the URL it uses in production. A name no
+service has gets "no such name" at once.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import json as jsonlib
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,20 +59,37 @@ def _body_json(record: dict[str, Any]) -> Any:
         return None
 
 
+_LABEL = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
+
+
+def _host_name(host: str) -> str:
+    """`host` as the bench's DNS knows it, lower case; ValueError if it is not a host name."""
+    if "://" in host or "/" in host:
+        raise ValueError(f"{host!r}: give the host name only, such as 'api.example.com', not a URL")
+    if ":" in host:
+        raise ValueError(f"{host!r}: give the port as port=..., not in the host name")
+    name = host.lower().rstrip(".")
+    if not name or len(name) > 253 or not all(_LABEL.fullmatch(label) for label in name.split(".")):
+        raise ValueError(f"{host!r} is not a host name")
+    return name
+
+
 class Https:
     def __init__(self, hostname: str, port: int = 443, ca: Any = TEST_CA,
                  certificate: tuple[str | Path, str | Path] | None = None):
         """
-        hostname     what the firmware connects to; an IPv4 address until bench DNS exists
+        hostname     what the firmware connects to: a name such as "api.example.com", which the
+                     bench's DNS answers with an address of the service, or an IPv4 address
         ca           b.test_ca: the bench issues the certificate from the project's test CA;
                      b.foreign_ca: from a CA the firmware does not trust
         certificate  (cert PEM, key PEM) files instead, for a server the firmware trusts otherwise
         """
         try:
             ipaddress.IPv4Address(hostname)
+            self.ip: str | None = hostname
+            self.host: str | None = None
         except ValueError:
-            raise NotImplementedError(
-                f"Https({hostname!r}): bench DNS is not built yet; give the service an IPv4 address") from None
+            self.ip, self.host = None, _host_name(hostname)
         if certificate is None and ca not in (TEST_CA, FOREIGN_CA):
             raise ValueError(f"ca={ca!r}: give b.test_ca or b.foreign_ca, or certificate=(cert, key)")
         self.ca = ca
@@ -78,8 +100,11 @@ class Https:
         self.rules: list[dict[str, Any]] = []
 
     def spec(self) -> dict[str, Any]:
-        spec: dict[str, Any] = {"type": "http", "name": self.name, "ip": self.hostname, "port": self.port,
-                                "rules": self.rules}
+        spec: dict[str, Any] = {"type": "http", "name": self.name, "port": self.port, "rules": self.rules}
+        if self.ip is not None:
+            spec["ip"] = self.ip
+        if self.host is not None:
+            spec["host"] = self.host
         if self.certificate:
             spec["tls"] = {"cert": str(Path(self.certificate[0]).resolve()),
                            "key": str(Path(self.certificate[1]).resolve())}

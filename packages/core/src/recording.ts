@@ -15,6 +15,8 @@ export type BenchRecord =
   | { at: Microseconds; kind: 'tcp_open'; flow: number; ip: string; port: number; accepted: boolean }
   | { at: Microseconds; kind: 'tcp_close'; flow: number; by: 'firmware' | 'bench'; reset: boolean }
   | { at: Microseconds; kind: 'udp'; ip: string; port: number; bytes: number }
+  /** A DNS query the bench answered: `answer` is null for a name it does not know or a type it has no record of. */
+  | { at: Microseconds; kind: 'dns'; name: string; type: string; answer: string | null; known: boolean }
   | { at: Microseconds; kind: 'http_request'; service: string; method: string; path: string;
       headers: Record<string, string>; body: string }
   | { at: Microseconds; kind: 'phase'; phase: string }

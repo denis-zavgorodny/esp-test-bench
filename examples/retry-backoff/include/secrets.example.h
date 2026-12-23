@@ -3,7 +3,7 @@
 
 #define WIFI_SSID "your-network"
 #define WIFI_PASSWORD "your-password"
-#define REPORT_URL "https://example.com/readings"
+#define REPORT_URL "https://api.example.com/readings"
 
 // PEM of the root CA that signed the server's certificate.
 static const char ROOT_CA[] = R"PEM(

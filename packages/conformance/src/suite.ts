@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 
 import type { Capability, EnginePlugin, FirmwareImage } from '@esp-test-bench/engine-api';
-import { Bench, lineService, udpService, type BenchRecord, type Service } from '@esp-test-bench/core';
+import { Bench, dnsService, lineService, udpService, type BenchRecord, type Service } from '@esp-test-bench/core';
 
 const WIFI = { ssid: 'etb-ssid', password: 'etb-password' };
 const MS = 1000;
@@ -129,6 +129,25 @@ export const CASES: ConformanceCase[] = [
       const gw = await joinWifi(bench);
       bench.uartWrite(`udp ${gw} 9999\n`);
       assert.equal(await bench.waitForLine(/^ETB udp /, 4 * S), `ETB udp reply pong from ${gw}:9999`);
+    },
+  },
+  {
+    name: 'network: a name resolved by the bench DNS leads to a service off the firmware\'s subnet',
+    requires: ['flow_network'],
+    level: 'required',
+    services: () => [
+      lineService({ name: 'echo', ip: '198.51.100.7', port: 7000, reply: (l) => (l === 'hello' ? 'world' : '?') }),
+      dnsService({ hosts: { 'api.example.com': '198.51.100.7' } }),
+    ],
+    async run(bench) {
+      await joinWifi(bench);
+      bench.uartWrite('dns api.example.com\n');
+      assert.match(await bench.waitForLine(/^ETB dns /, 5 * S), /^ETB dns api\.example\.com 198\.51\.100\.7 server /);
+      bench.uartWrite('dns nowhere.example.com\n');
+      assert.match(await bench.waitForLine(/^ETB dns nowhere/, 1 * S), /^ETB dns nowhere\.example\.com error /,
+        '"no such name" ends the lookup at once');
+      bench.uartWrite('tcp 198.51.100.7 7000\n');
+      assert.equal(await bench.waitForLine(/^ETB tcp /, 5 * S), 'ETB tcp reply world');
     },
   },
   {

@@ -20,7 +20,7 @@ from esp_test_bench import bench, platformio, services
 @bench
 def station(b):
     b.board("esp32", firmware=platformio(env="bench"))
-    b.service("api", services.Https("10.0.2.1"))
+    b.service("api", services.Https("api.example.com"))
 
 
 def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):

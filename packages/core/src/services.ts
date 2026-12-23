@@ -142,3 +142,65 @@ export function udpService(options: Endpoint & { name: string; reply: (data: Uin
     },
   };
 }
+
+export interface DnsServiceOptions {
+  name?: string;
+  /** IPv4 address of each name the bench knows, such as `{ "api.example.com": "198.51.100.1" }`. */
+  hosts: Record<string, string>;
+}
+
+const DNS_TYPES: Record<number, string> = { 1: 'A', 5: 'CNAME', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV',
+  65: 'HTTPS', 255: 'ANY' };
+
+/** Name and type of the first question in a DNS query, or undefined if it is not one. */
+export function parseDnsQuestion(query: Uint8Array): { name: string; type: number; end: number } | undefined {
+  if (query.length < 12 || (query[2]! & 0x80) !== 0 || ((query[4]! << 8) | query[5]!) < 1) return undefined;
+  const labels: string[] = [];
+  let i = 12;
+  for (;;) {
+    const length = query[i];
+    if (length === undefined || (length & 0xc0) !== 0) return undefined; // no compression in a question
+    i++;
+    if (length === 0) break;
+    if (i + length > query.length) return undefined;
+    labels.push(new TextDecoder().decode(query.subarray(i, i + length)));
+    i += length;
+  }
+  if (i + 4 > query.length) return undefined;
+  return { name: labels.join('.').toLowerCase(), type: (query[i]! << 8) | query[i + 1]!, end: i + 4 };
+}
+
+/**
+ * The bench's DNS server: on port 53 of any address, because firmware asks
+ * whichever server DHCP or its own code names. A name in `hosts` gets its
+ * address; any other name gets "no such name" at once, so the firmware does
+ * not wait seconds for an answer that will never come. Every query is
+ * recorded as a `dns` record.
+ */
+export function dnsService(options: DnsServiceOptions): UdpService {
+  const hosts = new Map(Object.entries(options.hosts).map(([name, ip]) => [name.toLowerCase(), ip]));
+  const name = options.name ?? 'dns';
+  return {
+    name,
+    matches: (_ip, port) => port === 53,
+    receive(query, reply, context) {
+      const question = parseDnsQuestion(query);
+      if (!question) return;
+      const ip = hosts.get(question.name);
+      const answer = ip !== undefined && (question.type === 1 || question.type === 255) ? ip : undefined;
+      context.record({ at: context.now(), kind: 'dns', name: question.name,
+        type: DNS_TYPES[question.type] ?? String(question.type), answer: answer ?? null, known: ip !== undefined });
+      const head = Buffer.from(query.subarray(0, question.end));
+      const recursionDesired = head[2]! & 0x01;
+      head[2] = 0x84 | recursionDesired; // a response, authoritative
+      head[3] = 0x80 | (ip === undefined ? 3 : 0); // recursion available; NXDOMAIN for a name the bench lacks
+      head.writeUInt16BE(1, 4);
+      head.writeUInt16BE(answer ? 1 : 0, 6);
+      head.writeUInt16BE(0, 8);
+      head.writeUInt16BE(0, 10);
+      if (!answer) return reply(head);
+      const record = Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...answer.split('.').map(Number)]);
+      reply(Buffer.concat([head, record]));
+    },
+  };
+}
