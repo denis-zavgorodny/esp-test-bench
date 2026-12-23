@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "esp-test-bench"
-version = "0.7.1"
+version = "0.8.0"
 description = "End-to-end tests for ESP32 firmware on a virtual bench (unofficial, not affiliated with Espressif)"
 license = "Apache-2.0"
 readme = "README.md"
