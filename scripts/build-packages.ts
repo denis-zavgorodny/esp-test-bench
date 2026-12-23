@@ -27,7 +27,7 @@ const PACKAGES = ['engine-api', 'engine-esp-emu-wasm', 'core', 'conformance'];
 /** What the Python package carries: the host and the default engine. */
 const BUNDLED = ['engine-api', 'engine-esp-emu-wasm', 'core'];
 const REPOSITORY_URL = 'https://github.com/denis-zavgorodny/esp-test-bench';
-const DOCS_URL = 'https://denis-zavgorodny.github.io/esp-test-bench/';
+const DOCS_URL = 'https://esp-test-bench.dev/';
 const REPOSITORY = { type: 'git', url: `git+${REPOSITORY_URL}.git` };
 
 const windows = process.platform === 'win32';

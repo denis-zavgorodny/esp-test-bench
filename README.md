@@ -52,7 +52,7 @@ times relative to the start of the act (0.793 s emulated)
     +6.981 s  --------- assert ---------
 ```
 
-**Documentation: https://denis-zavgorodny.github.io/esp-test-bench/**
+**Documentation: https://esp-test-bench.dev/**
 
 > **Unofficial.** Not affiliated with or endorsed by Espressif Systems.
 > **Status: alpha.** It runs real projects' tests; the API may still change.

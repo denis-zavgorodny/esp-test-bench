@@ -47,5 +47,5 @@ pytest -n auto tests
 Needs Node.js 22.18+ (the bench host runs in it; it comes inside this
 package) and PlatformIO to build the firmware.
 
-Documentation: https://denis-zavgorodny.github.io/esp-test-bench/ ·
+Documentation: https://esp-test-bench.dev/ ·
 Source: https://github.com/denis-zavgorodny/esp-test-bench

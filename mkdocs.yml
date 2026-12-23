@@ -1,6 +1,6 @@
 site_name: esp-test-bench
 site_description: End-to-end tests for ESP32 firmware, without the board.
-site_url: https://denis-zavgorodny.github.io/esp-test-bench/
+site_url: https://esp-test-bench.dev/
 repo_url: https://github.com/denis-zavgorodny/esp-test-bench
 repo_name: esp-test-bench
 edit_uri: edit/main/docs/
