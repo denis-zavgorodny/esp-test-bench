@@ -1,5 +1,5 @@
 ---
-description: "Test ESP32 Wi-Fi and HTTPS code without hardware: a mock HTTPS server with a test CA, scripted answers, failures and timeouts, retry and backoff timing, certificate checks."
+description: "Test ESP32 Wi-Fi, HTTPS and SNTP code without hardware: mock servers under their real host names, a test CA, scripted answers, failures and timeouts, retry timing, certificate checks, a time server the test controls."
 ---
 
 # Servers and the network
@@ -113,3 +113,48 @@ and leave room for that in the tolerance or in the expected values.
 this server, as it should for a certificate it does not trust. A firmware
 built with `setInsecure()` would send the request instead, and the test
 fails.
+
+## A time server (SNTP)
+
+`services.Ntp(hostname="pool.ntp.org", port=123)` answers SNTP, so
+`configTime()` / `configTzTime()` set the firmware's clock to a time the
+test chooses. The name is the one the firmware already asks for; the
+bench's DNS sends it to this server.
+
+```python
+--8<-- "examples/night-light/tests/conftest.py"
+```
+
+The server's clock reads `2026-01-01T00:00:00Z` as the board boots, unless
+the test sets it, and runs with emulated time: a test can start a minute
+before a scheduled moment and see it pass, without waiting for it.
+
+```python
+--8<-- "examples/night-light/tests/test_schedule.py:evening"
+```
+
+Times are a `datetime` or an ISO 8601 string, always with their zone
+(`Z`, `+02:00`), so a test says which moment it means. Local time is the
+firmware's business: the same moment in summer checks its daylight saving
+rule.
+
+```python
+--8<-- "examples/night-light/tests/test_schedule.py:summer"
+```
+
+`when.ntp.fail("timeout")` leaves every request unanswered, for the case of
+no time at all; `when.ntp.time(...)` moves the server's clock, which the
+firmware sees at its next sync (lwIP's SNTP asks once an hour by default).
+
+```python
+--8<-- "examples/night-light/tests/test_schedule.py:no-time"
+```
+
+Each request is in the recording, with the time it was given, and the
+failure timeline shows it:
+
+```text
++3.571 s  ntp       asked for the time: answered 2026-01-15T17:59:33Z
+```
+
+<!-- api: services.Ntp -->

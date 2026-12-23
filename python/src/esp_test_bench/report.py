@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .services import show_time
+
 if TYPE_CHECKING:
     from .runtime import Run
 
@@ -54,6 +56,9 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
         if record["answer"] is not None:
             return f"dns       {record['name']} -> {record['answer']}"
         return None  # a known name asked for a record type it has none of, such as AAAA
+    if kind == "ntp":
+        answer = f"answered {show_time(record['time'])}" if record["time"] is not None else "no answer"
+        return f"{record['service']:<9} asked for the time: {answer}"
     if kind == "tls_handshake_failed":
         return f"{record['service']:<9} TLS handshake broken off ({record['reason']})"
     if kind == "power":

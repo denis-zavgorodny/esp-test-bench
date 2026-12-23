@@ -37,3 +37,7 @@ def http_request(service: str, method: str, path: str, json: Any = None) -> Cond
         pattern["body_json"] = json
         text += f" with {json!r}"
     return Condition(pattern, f"{service} receiving {text}")
+
+
+def ntp_query(service: str) -> Condition:
+    return Condition({"kind": "ntp", "service": service}, f"the firmware asking {service} for the time")

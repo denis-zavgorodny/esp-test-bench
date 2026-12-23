@@ -25,7 +25,8 @@ The bugs unit tests can't reach and manual tests rarely catch:
 
 - **Timing.** A retry 2, 4 and 8 s after a failure; a heartbeat every 10 s; a
   watchdog that restarts the board after a minute; an LED that blinks 100 ms
-  every second.
+  every second; a lamp that comes on at 20:00 local time, summer time
+  included, without waiting for the evening.
 - **Failure paths.** A server that answers 500, resets the connection or never
   answers; a certificate the firmware must refuse.
 - **The whole firmware.** The same image you flash, with its real Wi-Fi, TLS

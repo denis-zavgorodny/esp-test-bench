@@ -21,6 +21,8 @@ export type BenchRecord =
       headers: Record<string, string>; body: string }
   | { at: Microseconds; kind: 'phase'; phase: string }
   | { at: Microseconds; kind: 'note'; text: string }
+  /** An NTP request: `time` is the Unix ms the server answered with, null if it did not answer. */
+  | { at: Microseconds; kind: 'ntp'; service: string; time: number | null }
   | { at: Microseconds; kind: 'tls_handshake_failed'; service: string; reason: string }
   | { at: Microseconds; kind: 'power'; on: boolean }
   | { at: Microseconds; kind: 'reset' };

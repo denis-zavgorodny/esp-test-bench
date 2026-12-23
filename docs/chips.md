@@ -41,7 +41,6 @@ npx esp-test-bench-conformance esp-emu-wasm esp32s3
 
 - **No Wi-Fi drop.** esp-emu cannot take the access point away and bring it
   back yet, so a reconnection test has to wait.
-- **No SNTP yet.** The bench's DNS answers only the names of its own servers.
 - **No I2C, SPI, 1-Wire or analog parts yet.** esp-emu has a co-simulation
   bus that they will use.
 - **One board per bench.**

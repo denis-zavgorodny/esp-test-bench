@@ -12,6 +12,9 @@
 //   dns <host>           resolves a name with WiFi.hostByName():
 //                        ETB dns <host> <a.b.c.d> | ETB dns <host> error
 //                        (each line ends with " server <the DNS server's IP>")
+//   time <server>        configTime() with that NTP server, then waits up to 20 s
+//                        for the clock to be set:
+//                        ETB time <unix seconds> after <ms> ms | ETB time timeout
 //   select <ms>          select() on an idle UDP socket with a timeout:
 //                        ETB select returned <n> after <ms> ms
 //   restart              ESP.restart()
@@ -26,6 +29,7 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <esp_system.h>
+#include <time.h>
 #include <lwip/sockets.h>
 
 static const int IN_PIN = 4;
@@ -101,6 +105,18 @@ static void handle(const String &cmd) {
             Serial.printf("ETB dns %s %s server %s\n", host.c_str(), ip.toString().c_str(), server.c_str());
         } else {
             Serial.printf("ETB dns %s error server %s\n", host.c_str(), server.c_str());
+        }
+    } else if (cmd.startsWith("time ")) {
+        static String server;  // configTime() keeps the pointer
+        server = cmd.substring(5);
+        const unsigned long start = millis();
+        configTime(0, 0, server.c_str());
+        while (time(nullptr) < 1000000000 && millis() - start < 20000) delay(10);
+        const time_t now = time(nullptr);
+        if (now >= 1000000000) {
+            Serial.printf("ETB time %ld after %lu ms\n", static_cast<long>(now), millis() - start);
+        } else {
+            Serial.println("ETB time timeout");
         }
     } else if (cmd.startsWith("select ")) {
         const long timeoutMs = cmd.substring(7).toInt();
