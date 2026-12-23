@@ -22,6 +22,7 @@
  *   note {text}                            a bench note in the recording
  *   stats
  *   service_set {name, rules?, failure?}  change a running HTTP service
+ *   service_set {name, time_ms?, failure?} set a time server's clock (from now on), or stop it answering
  *   close
  *
  * `match` is a record pattern: every key must equal the record's value, or
@@ -34,7 +35,9 @@ import { Bench, BenchTimeout, FirmwareFault } from './bench.ts';
 import type { BenchRecord } from './recording.ts';
 import { foreignCa, projectCa } from './ca.ts';
 import { DEFAULT_WIFI, loadFirmware, type FirmwareSource } from './firmware.ts';
-import { dnsService, httpService, type Service, type TlsOptions } from './services.ts';
+import { DEFAULT_EPOCH_MS, type Microseconds } from '@esp-test-bench/engine-api';
+
+import { dnsService, httpService, sntpService, type Service, type TlsOptions } from './services.ts';
 
 interface Request { jsonrpc: '2.0'; id: number | string; method: string; params?: Record<string, unknown> }
 
@@ -95,12 +98,33 @@ export interface HttpServiceSpec {
   rules?: Rule[];
 }
 
+export interface NtpServiceSpec {
+  type: 'ntp';
+  name: string;
+  ip?: string;
+  /** Name the firmware asks for, such as "pool.ntp.org"; the bench's DNS answers it as for HTTP services. */
+  host?: string;
+  port?: number;
+  /** Unix ms the server's clock reads when the bench starts. Default: DEFAULT_EPOCH_MS. */
+  time_ms?: number;
+}
+
+export type ServiceSpec = HttpServiceSpec | NtpServiceSpec;
+
 interface LiveService {
   rules: Array<Rule & { used: number }>;
   failure?: Failure;
 }
 
+/** A time server's clock: it read `ms` at emulated time `at`, and runs with emulated time. */
+interface LiveClock {
+  ms: number;
+  at: Microseconds;
+  failure?: 'timeout';
+}
+
 const liveServices = new Map<string, LiveService>();
+const liveClocks = new Map<string, LiveClock>();
 
 /**
  * Where names without an address of their own live: TEST-NET-2, a block
@@ -109,7 +133,7 @@ const liveServices = new Map<string, LiveService>();
 const NAME_NET = '198.51.100.';
 
 /** The address each named service answers on: its own `ip`, or one from NAME_NET per name. */
-export function assignAddresses(specs: HttpServiceSpec[]): Record<string, string> {
+export function assignAddresses(specs: ServiceSpec[]): Record<string, string> {
   const hosts: Record<string, string> = {};
   for (const spec of specs) {
     if (spec.host === undefined || spec.ip === undefined) continue;
@@ -135,55 +159,70 @@ export function assignAddresses(specs: HttpServiceSpec[]): Record<string, string
   return hosts;
 }
 
-async function buildServices(specs: HttpServiceSpec[] = [], project: string):
+async function buildServices(specs: ServiceSpec[] = [], project: string):
   Promise<{ services: Service[]; hosts: Record<string, string> }> {
   liveServices.clear();
+  liveClocks.clear();
   specs = specs.map((spec) => ({ ...spec }));
   const hosts = assignAddresses(specs);
   const services: Service[] = [];
   for (const spec of specs) {
-    let tls: TlsOptions | undefined;
-    if (spec.tls === 'auto' || spec.tls === 'foreign') {
-      const name = spec.host ?? spec.ip;
-      if (!name) throw new Error(`service ${spec.name}: tls "${spec.tls}" needs ip or host`);
-      const ca = spec.tls === 'auto' ? await projectCa(project) : await foreignCa();
-      tls = await ca.issue([name]);
-    } else if (spec.tls) {
-      tls = { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
-        ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version };
-    }
-    const live: LiveService = { rules: (spec.rules ?? []).map((r) => ({ ...r, used: 0 })) };
-    liveServices.set(spec.name, live);
-    services.push(httpService({
-      name: spec.name, ip: spec.ip, port: spec.port, tls,
-      handler(request, response) {
-        if (live.failure === 'timeout') return; // never answer
-        if (live.failure === 'reset') {
-          request.socket.destroy();
-          return;
-        }
-        if (typeof live.failure === 'number') {
-          response.statusCode = live.failure;
-          response.end();
-          return;
-        }
-        const rule = live.rules.find((r) => r.method === request.method && r.path === request.url &&
-          (r.times === undefined || r.used < r.times));
-        if (!rule) {
-          response.statusCode = 404;
-          response.end();
-          return;
-        }
-        rule.used++;
-        response.statusCode = rule.status ?? 200;
-        if (rule.content_type) response.setHeader('content-type', rule.content_type);
-        response.end(rule.body ?? '');
-      },
-    }));
+    services.push(spec.type === 'ntp' ? ntpFromSpec(spec) : await httpFromSpec(spec, project));
   }
   // Last, so a service of the test's own on port 53 comes first.
   services.push(dnsService({ hosts }));
   return { services, hosts };
+}
+
+function ntpFromSpec(spec: NtpServiceSpec): Service {
+  const clock: LiveClock = { ms: spec.time_ms ?? DEFAULT_EPOCH_MS, at: 0 };
+  liveClocks.set(spec.name, clock);
+  return sntpService({
+    name: spec.name, ip: spec.ip, port: spec.port ?? 123,
+    clock: (now) => clock.ms + Math.floor((now - clock.at) / 1000),
+    answering: () => clock.failure === undefined,
+  });
+}
+
+async function httpFromSpec(spec: HttpServiceSpec, project: string): Promise<Service> {
+  let tls: TlsOptions | undefined;
+  if (spec.tls === 'auto' || spec.tls === 'foreign') {
+    const name = spec.host ?? spec.ip;
+    if (!name) throw new Error(`service ${spec.name}: tls "${spec.tls}" needs ip or host`);
+    const ca = spec.tls === 'auto' ? await projectCa(project) : await foreignCa();
+    tls = await ca.issue([name]);
+  } else if (spec.tls) {
+    tls = { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
+      ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version };
+  }
+  const live: LiveService = { rules: (spec.rules ?? []).map((r) => ({ ...r, used: 0 })) };
+  liveServices.set(spec.name, live);
+  return httpService({
+    name: spec.name, ip: spec.ip, port: spec.port, tls,
+    handler(request, response) {
+      if (live.failure === 'timeout') return; // never answer
+      if (live.failure === 'reset') {
+        request.socket.destroy();
+        return;
+      }
+      if (typeof live.failure === 'number') {
+        response.statusCode = live.failure;
+        response.end();
+        return;
+      }
+      const rule = live.rules.find((r) => r.method === request.method && r.path === request.url &&
+        (r.times === undefined || r.used < r.times));
+      if (!rule) {
+        response.statusCode = 404;
+        response.end();
+        return;
+      }
+      rule.used++;
+      response.statusCode = rule.status ?? 200;
+      if (rule.content_type) response.setHeader('content-type', rule.content_type);
+      response.end(rule.body ?? '');
+    },
+  });
 }
 
 const visible = (records: BenchRecord[]) => records.filter((r) => r.kind !== 'engine_log');
@@ -228,6 +267,12 @@ async function main(): Promise<void> {
     stats: () => need().stats,
     /** Change a running service: replace its rules, or make it fail (null: stop failing). */
     service_set(p) {
+      const clock = liveClocks.get(p.name);
+      if (clock) {
+        if (typeof p.time_ms === 'number') Object.assign(clock, { ms: p.time_ms, at: need().now() });
+        if ('failure' in p) clock.failure = p.failure ?? undefined;
+        return;
+      }
       const live = liveServices.get(p.name);
       if (!live) throw new Error(`no service ${p.name}`);
       if (p.rules) live.rules = p.rules.map((r: Rule) => ({ ...r, used: 0 }));

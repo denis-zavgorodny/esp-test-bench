@@ -1,0 +1,4 @@
+.pio/
+.esp-test-bench/
+include/secrets.h
+.pytest_cache/

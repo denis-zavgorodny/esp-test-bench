@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assignAddresses, type HttpServiceSpec } from '../src/host.ts';
+import { assignAddresses, type ServiceSpec } from '../src/host.ts';
 import type { BenchRecord } from '../src/recording.ts';
 import { dnsService } from '../src/services.ts';
 
@@ -54,17 +54,20 @@ test('what is not a DNS query is ignored', () => {
 });
 
 test('named services get addresses: their own, or one per name from TEST-NET-2', () => {
-  const specs: HttpServiceSpec[] = [
+  const specs: ServiceSpec[] = [
     { type: 'http', name: 'api', host: 'api.example.com', port: 443 },
     { type: 'http', name: 'plain', host: 'API.example.com', port: 80 },
     { type: 'http', name: 'fixed', host: 'fixed.example.com', ip: '198.51.100.1', port: 443 },
     { type: 'http', name: 'other', host: 'other.example.com', port: 443 },
     { type: 'http', name: 'byip', ip: '10.0.2.1', port: 443 },
+    { type: 'ntp', name: 'ntp', host: 'pool.ntp.org' },
   ];
   const hosts = assignAddresses(specs);
   assert.deepEqual(hosts, {
-    'fixed.example.com': '198.51.100.1', 'api.example.com': '198.51.100.2', 'other.example.com': '198.51.100.3' });
-  assert.deepEqual(specs.map((s) => s.ip), ['198.51.100.2', '198.51.100.2', '198.51.100.1', '198.51.100.3', '10.0.2.1']);
+    'fixed.example.com': '198.51.100.1', 'api.example.com': '198.51.100.2', 'other.example.com': '198.51.100.3',
+    'pool.ntp.org': '198.51.100.4' });
+  assert.deepEqual(specs.map((s) => s.ip),
+    ['198.51.100.2', '198.51.100.2', '198.51.100.1', '198.51.100.3', '10.0.2.1', '198.51.100.4']);
 });
 
 test('one name cannot be at two addresses', () => {

@@ -1,5 +1,7 @@
 """The Arrange / Act / Assert rules, on a fake host: no engine needed."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from esp_test_bench import ArrangeError, PhaseError, parts, services
@@ -404,3 +406,84 @@ def test_a_part_on_a_pin_the_chip_does_not_offer_is_refused(chip, pin, error):
 def test_a_chip_the_bench_does_not_run_is_refused():
     with pytest.raises(ValueError, match="the bench runs esp32, esp32s3, esp32c3"):
         Description().board("esp32c6", firmware={})
+
+
+def make_ntp(records=()):
+    d = Description()
+    d.board("esp32", firmware=image("merged.bin"))
+    d.service("ntp", services.Ntp())
+    host = FakeHost(records)
+    run = Run(host, d, None)
+    return TestBench(run), run, host, d
+
+
+def ntp_query(at, time=1_780_315_200_000, service="ntp"):
+    return {"at": at, "kind": "ntp", "service": service, "time": time}
+
+
+def test_the_time_server_clock_is_set_before_boot_and_moved_in_act():
+    bench, _, host, d = make_ntp([ntp_query(1_500_000)])
+    with bench.arrange() as given:
+        given.ntp.time("2026-03-29T00:59:30Z")
+        given.boot()
+    start = next(p for m, p in host.calls if m == "start")
+    assert start["services"] == [{"type": "ntp", "name": "ntp", "port": 123, "host": "pool.ntp.org",
+                                  "time_ms": 1_774_745_970_000}]
+    with bench.act() as when:
+        when.ntp.time(datetime(2026, 3, 29, 3, 0, tzinfo=timezone(timedelta(hours=3))))
+        when.run_for("2s")
+    assert ("service_set", {"name": "ntp", "time_ms": 1_774_742_400_000}) in host.calls
+    with bench.assert_() as then:
+        assert then.ntp.queried(within="2s")["time"] == 1_780_315_200_000
+        assert len(then.ntp.queries()) == 1
+
+
+def test_a_time_server_that_was_not_asked_fails_queried():
+    bench, _, host, _ = make_ntp()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.ntp.fail("timeout")
+        when.run_for("1s")
+    assert ("service_set", {"name": "ntp", "failure": "timeout"}) in host.calls
+    with pytest.raises(AssertionError, match="did not ask ntp for the time"):
+        with bench.assert_() as then:
+            then.ntp.queried()
+
+
+def test_never_fails_when_the_firmware_asked_for_the_time():
+    bench, _, _, _ = make_ntp([ntp_query(500_000, time=None)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with pytest.raises(AssertionError, match="asked ntp for the time 1 time"):
+        with bench.assert_() as then:
+            then.ntp.never()
+
+
+@pytest.mark.parametrize("when, error", [
+    ("2026-03-29T00:59:30", "no time zone"),
+    ("29.03.2026", "not an ISO 8601 time"),
+    (1774745970, "datetime or an ISO 8601 string"),
+])
+def test_a_time_needs_a_zone_and_a_format(when, error):
+    bench, _, _, _ = make_ntp()
+    with pytest.raises((ValueError, TypeError), match=error):
+        with bench.arrange() as given:
+            given.ntp.time(when)
+
+
+def test_a_time_server_can_only_time_out():
+    bench, _, _, _ = make_ntp()
+    with pytest.raises(ValueError, match='only fail with "timeout"'):
+        with bench.arrange() as given:
+            given.boot()
+        with bench.act() as when:
+            when.ntp.fail(500)
+
+
+def test_ntp_lines_in_the_timeline():
+    from esp_test_bench.report import _line
+    assert _line(ntp_query(0, time=1_780_315_203_500), {}) == "ntp       asked for the time: answered 2026-06-01T12:00:03Z"
+    assert _line(ntp_query(0, time=None), {}) == "ntp       asked for the time: no answer"

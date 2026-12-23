@@ -1,5 +1,5 @@
 ---
-description: "Example ESP32 firmware with end-to-end tests: LED blink, serial command line, HTTPS reports, retries with exponential backoff, a heartbeat watchdog."
+description: "Example ESP32 firmware with end-to-end tests: LED blink, serial command line, HTTPS reports, retries with exponential backoff, a heartbeat watchdog, a schedule in local time from SNTP."
 ---
 
 # Examples
@@ -107,4 +107,22 @@ A minute of firmware time passes in seconds.
 
     ```cpp
     --8<-- "examples/heartbeat-watchdog/src/main.cpp"
+    ```
+
+## night-light
+
+A lamp on from 20:00 to 06:00, Kyiv time, from the time it gets over SNTP.
+The test sets the bench's time server to a minute before eight, in winter and
+in summer, and checks what the lamp does when no time comes at all.
+
+=== "tests/test_schedule.py"
+
+    ```python
+    --8<-- "examples/night-light/tests/test_schedule.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/night-light/src/main.cpp"
     ```

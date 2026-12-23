@@ -20,7 +20,7 @@ import pytest
 from .host import Host
 from .parts import Board, Part, Serial
 from .runtime import PhaseError, Run, TestBench
-from .services import FOREIGN_CA, TEST_CA, Https
+from .services import FOREIGN_CA, TEST_CA, Service
 
 #: Each chip the bench runs: its GPIOs, and those that wire the SPI flash (not the firmware's to use).
 CHIPS: dict[str, dict[str, frozenset[int]]] = {
@@ -85,13 +85,12 @@ class Description:
         """The bench's access point. The firmware's test build gets it from esp_test_bench.h."""
         self.wifi_network = {"ssid": ssid, "password": password}
 
-    def service(self, name: str, model: Https) -> None:
+    def service(self, name: str, model: Service) -> None:
         """Put a server on the bench network; tests reach it by `name`: `given.<name>.respond(...)`."""
         self._name_free(name)
-        where = (model.host or model.ip, model.port)
         for other_name, other in self.models.items():
-            if isinstance(other, Https) and (other.host or other.ip, other.port) == where:
-                raise ValueError(f"services {other_name} and {name} are both at {where[0]}:{where[1]}")
+            if isinstance(other, Service) and other.address == model.address:
+                raise ValueError(f"services {other_name} and {name} are both at {model.address[0]}:{model.address[1]}")
         model.name = name
         self.models[name] = model
 
@@ -131,7 +130,7 @@ class Description:
         params: dict[str, Any] = {
             "engine": self.engine,
             "firmware": self.firmware,
-            "services": [m.spec() for m in self.models.values() if isinstance(m, Https)],
+            "services": [m.spec() for m in self.models.values() if isinstance(m, Service)],
         }
         if self.wifi_network:
             params["wifi"] = self.wifi_network

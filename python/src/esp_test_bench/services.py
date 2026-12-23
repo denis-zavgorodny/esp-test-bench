@@ -4,6 +4,9 @@
 answers, in Act it can be made to fail, and in Assert its requests are
 checked. Requests are recorded with their emulated time.
 
+`Ntp` is a time server: it answers SNTP with a clock the test sets and
+can move.
+
 The bench network has its own DNS: a service given a host name is found by
 that name, so the firmware keeps the URL it uses in production. A name no
 service has gets "no such name" at once.
@@ -14,10 +17,11 @@ from __future__ import annotations
 import ipaddress
 import json as jsonlib
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .conditions import Condition, http_request
+from .conditions import Condition, http_request, ntp_query
 from .durations import allowance, micros, show
 
 if TYPE_CHECKING:
@@ -74,7 +78,37 @@ def _host_name(host: str) -> str:
     return name
 
 
-class Https:
+class Service:
+    """A server on the bench network, found by its host name (through the bench's DNS) or IPv4 address."""
+
+    def __init__(self, hostname: str, port: int):
+        try:
+            ipaddress.IPv4Address(hostname)
+            self.ip: str | None = hostname
+            self.host: str | None = None
+        except ValueError:
+            self.ip, self.host = None, _host_name(hostname)
+        self.hostname = hostname
+        self.port = port
+        self.name = ""  # set by b.service(name, ...)
+
+    @property
+    def address(self) -> tuple[str, int]:
+        return (self.host or self.ip or "", self.port)
+
+    def _spec(self, kind: str) -> dict[str, Any]:
+        spec: dict[str, Any] = {"type": kind, "name": self.name, "port": self.port}
+        if self.ip is not None:
+            spec["ip"] = self.ip
+        if self.host is not None:
+            spec["host"] = self.host
+        return spec
+
+    def spec(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+
+class Https(Service):
     def __init__(self, hostname: str, port: int = 443, ca: Any = TEST_CA,
                  certificate: tuple[str | Path, str | Path] | None = None):
         """
@@ -84,27 +118,16 @@ class Https:
                      b.foreign_ca: from a CA the firmware does not trust
         certificate  (cert PEM, key PEM) files instead, for a server the firmware trusts otherwise
         """
-        try:
-            ipaddress.IPv4Address(hostname)
-            self.ip: str | None = hostname
-            self.host: str | None = None
-        except ValueError:
-            self.ip, self.host = None, _host_name(hostname)
+        super().__init__(hostname, port)
         if certificate is None and ca not in (TEST_CA, FOREIGN_CA):
             raise ValueError(f"ca={ca!r}: give b.test_ca or b.foreign_ca, or certificate=(cert, key)")
         self.ca = ca
-        self.hostname = hostname
-        self.port = port
         self.certificate = certificate
-        self.name = ""  # set by b.service(name, ...)
         self.rules: list[dict[str, Any]] = []
 
     def spec(self) -> dict[str, Any]:
-        spec: dict[str, Any] = {"type": "http", "name": self.name, "port": self.port, "rules": self.rules}
-        if self.ip is not None:
-            spec["ip"] = self.ip
-        if self.host is not None:
-            spec["host"] = self.host
+        spec = self._spec("http")
+        spec["rules"] = self.rules
         if self.certificate:
             spec["tls"] = {"cert": str(Path(self.certificate[0]).resolve()),
                            "key": str(Path(self.certificate[1]).resolve())}
@@ -225,6 +248,113 @@ class Https:
         times = [r["at"] for r in self._requests(run, path=path)]
         gaps = [b - a for a, b in zip(times, times[1:])]
         return Gaps(run, gaps[:first] if first is not None else gaps, path)
+
+
+def _unix_ms(when: datetime | str) -> int:
+    """`when` as Unix milliseconds: a datetime or an ISO 8601 string, either with its time zone."""
+    if isinstance(when, str):
+        text = when.strip()
+        try:
+            moment = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)
+        except ValueError:
+            raise ValueError(f"{when!r} is not an ISO 8601 time, such as '2026-03-29T00:59:30Z'") from None
+    elif isinstance(when, datetime):
+        moment = when
+    else:
+        raise TypeError(f"give a datetime or an ISO 8601 string, not {type(when).__name__}")
+    if moment.tzinfo is None:
+        raise ValueError(f"{when!r} has no time zone: add Z for UTC, or an offset such as +02:00")
+    return round(moment.timestamp() * 1000)
+
+
+def show_time(ms: int) -> str:
+    """Unix milliseconds as UTC in ISO 8601, to the second."""
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Ntp(Service):
+    def __init__(self, hostname: str = "pool.ntp.org", port: int = 123):
+        """
+        hostname  the time server the firmware asks, as in its configTime(...): the bench's DNS
+                  answers the name with an address of the service; or an IPv4 address
+
+        Its clock reads 2026-01-01T00:00:00Z when the board boots, unless the test sets it, and
+        runs with emulated time.
+        """
+        super().__init__(hostname, port)
+        self.time_ms: int | None = None
+
+    def spec(self) -> dict[str, Any]:
+        spec = self._spec("ntp")
+        if self.time_ms is not None:
+            spec["time_ms"] = self.time_ms
+        return spec
+
+    # --- Arrange
+
+    def arrange_time(self, run: Run, when: datetime | str) -> None:
+        """Set the server's clock: it reads `when` as the board boots (or now, once it has booted) and runs on with emulated time. A datetime or ISO 8601 string with its zone: "2026-03-29T00:59:30Z"."""
+        ms = _unix_ms(when)
+        if run.booted:
+            run.service_set(self.name, time_ms=ms)
+        else:
+            self.time_ms = ms
+
+    def arrange_queried(self, run: Run) -> Condition:
+        """A condition for boot(until=...): the firmware asks this server for the time."""
+        return ntp_query(self.name)
+
+    # --- Act
+
+    def act_queried(self, run: Run) -> Condition:
+        """A condition for run_until(...): the firmware asks this server for the time."""
+        return ntp_query(self.name)
+
+    def act_time(self, run: Run, when: datetime | str) -> None:
+        """The server's clock jumps to `when` and runs on from there; the firmware sees it at its next sync."""
+        ms = _unix_ms(when)
+        run.stimulus()
+        run.service_set(self.name, time_ms=ms)
+
+    def act_fail(self, run: Run, how: str = "timeout") -> None:
+        """From now on leave every request unanswered ("timeout")."""
+        if how != "timeout":
+            raise ValueError(f'a time server can only fail with "timeout", not {how!r}')
+        run.stimulus()
+        run.service_set(self.name, failure=how)
+
+    # --- Assert
+
+    def _queries(self, run: Run) -> list[dict[str, Any]]:
+        return [r for r in run.act_records("ntp") if r["service"] == self.name]
+
+    def assert_queried(self, run: Run, within: str | float | None = None) -> dict[str, Any]:
+        """The firmware asked this server for the time during the act; with `within`, that long after the act's first stimulus. Returns the first request."""
+        run.check()
+        queries = self._queries(run)
+        if within is not None:
+            limit = run.reference_us() + micros(within)
+            late = [r for r in queries if r["at"] > limit]
+            queries = [r for r in queries if r["at"] <= limit]
+            if not queries:
+                seen = f"; the first came {run.since_reference(late[0])} after it" if late else ""
+                raise AssertionError(f"the firmware did not ask {self.name} for the time within {within} "
+                                     f"of the first stimulus{seen}")
+        if queries:
+            return queries[0]
+        raise AssertionError(f"the firmware did not ask {self.name} for the time during the act")
+
+    def assert_never(self, run: Run) -> None:
+        """The firmware did not ask this server for the time during the act."""
+        run.check()
+        queries = self._queries(run)
+        if queries:
+            raise AssertionError(f"the firmware asked {self.name} for the time {len(queries)} time(s), "
+                                 f"first {run.since_reference(queries[0])} after the first stimulus")
+
+    def assert_queries(self, run: Run) -> list[dict[str, Any]]:
+        """The act's requests to this server, each with the `time` it answered (Unix ms; None if it did not), for checks of your own."""
+        return self._queries(run)
 
 
 class Gaps:

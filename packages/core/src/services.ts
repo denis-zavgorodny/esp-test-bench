@@ -204,3 +204,49 @@ export function dnsService(options: DnsServiceOptions): UdpService {
     },
   };
 }
+
+/** Seconds from the NTP era (1900) to the Unix epoch (1970). */
+const NTP_UNIX_OFFSET_S = 2_208_988_800;
+
+export interface SntpServiceOptions extends Endpoint {
+  name: string;
+  /** What the server's clock reads, in Unix ms, at emulated time `now`. */
+  clock(now: Microseconds): number;
+  /** Whether it answers; a server that does not still records the query. */
+  answering?(): boolean;
+}
+
+/**
+ * An (S)NTP server: answers a client request with the time of `clock`.
+ * Every request is recorded as an `ntp` record with the time it was given.
+ */
+export function sntpService(options: SntpServiceOptions): UdpService {
+  return {
+    name: options.name,
+    matches: matcher(options),
+    receive(query, reply, context) {
+      const mode = query[0]! & 0x07;
+      if (query.length < 48 || mode !== 3) return; // client requests only
+      const answering = options.answering?.() ?? true;
+      const ms = options.clock(context.now());
+      context.record({ at: context.now(), kind: 'ntp', service: options.name, time: answering ? ms : null });
+      if (!answering) return;
+      const r = Buffer.alloc(48);
+      const version = (query[0]! >> 3) & 0x07;
+      r[0] = (version << 3) | 4; // no leap warning, the client's version, server mode
+      r[1] = 1; // stratum 1: a primary reference
+      r[2] = query[2]!; // poll interval as asked
+      r[3] = 0xec; // precision 2^-20 s
+      r.write('ETB', 12, 'latin1'); // reference id
+      const stamp = (offset: number) => {
+        r.writeUInt32BE((Math.floor(ms / 1000) + NTP_UNIX_OFFSET_S) >>> 0, offset);
+        r.writeUInt32BE(Math.floor(((ms % 1000) / 1000) * 2 ** 32) >>> 0, offset + 4);
+      };
+      stamp(16); // reference
+      Buffer.from(query.subarray(40, 48)).copy(r, 24); // originate: the client's transmit time
+      stamp(32); // receive
+      stamp(40); // transmit
+      reply(r);
+    },
+  };
+}

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 
 import type { Capability, EnginePlugin, FirmwareImage } from '@esp-test-bench/engine-api';
-import { Bench, dnsService, lineService, udpService, type BenchRecord, type Service } from '@esp-test-bench/core';
+import { Bench, dnsService, lineService, sntpService, udpService, type BenchRecord, type Service } from '@esp-test-bench/core';
 
 const WIFI = { ssid: 'etb-ssid', password: 'etb-password' };
 const MS = 1000;
@@ -16,6 +16,9 @@ const S = 1_000_000;
 /** esp_reset_reason() values the probe prints. */
 const RESET_POWERON = 1;
 const RESET_SW = 3;
+
+/** What the bench's time server reads at emulated time 0: 2026-06-01 12:00:00 UTC. */
+const NTP_TIME_MS = Date.UTC(2026, 5, 1, 12);
 
 export interface ConformanceCase {
   name: string;
@@ -148,6 +151,24 @@ export const CASES: ConformanceCase[] = [
         '"no such name" ends the lookup at once');
       bench.uartWrite('tcp 198.51.100.7 7000\n');
       assert.equal(await bench.waitForLine(/^ETB tcp /, 5 * S), 'ETB tcp reply world');
+    },
+  },
+  {
+    name: 'network: SNTP through the bench DNS sets the firmware\'s clock',
+    requires: ['flow_network'],
+    level: 'required',
+    services: () => [
+      sntpService({ name: 'ntp', ip: '198.51.100.9', port: 123, clock: (now) => NTP_TIME_MS + Math.floor(now / 1000) }),
+      dnsService({ hosts: { 'pool.ntp.org': '198.51.100.9' } }),
+    ],
+    async run(bench) {
+      await joinWifi(bench);
+      bench.uartWrite('time pool.ntp.org\n');
+      const line = await bench.waitForLine(/^ETB time /, 22 * S);
+      const match = line.match(/^ETB time (\d+) after \d+ ms$/);
+      assert.ok(match, line);
+      const expected = (NTP_TIME_MS + bench.now() / 1000) / 1000;
+      assert.ok(Math.abs(Number(match[1]) - expected) <= 1, `${line}: expected about ${Math.floor(expected)}`);
     },
   },
   {

@@ -13,11 +13,23 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   service's name resolves to an address of its own (from `198.51.100.0/24`,
   reserved for documentation), and its certificate is issued for the name.
   Lookups are recorded and shown in the failure timeline.
-- Core: `dnsService({ hosts })`; the host's `start` assigns addresses to
-  named services and returns them as `hosts`.
-- Conformance: a required case for a name resolved by the bench DNS and a
-  service off the firmware's subnet; the `etb-probe` firmware has a `dns`
-  command.
+- A time server: `b.service("ntp", services.Ntp("pool.ntp.org"))` answers
+  SNTP, so `configTime()` sets the firmware's clock to a time the test
+  chooses. Its clock reads 2026-01-01T00:00:00Z at boot and runs with
+  emulated time; `given.ntp.time(...)` / `when.ntp.time(...)` set it (a
+  `datetime` or an ISO 8601 string with its zone), `when.ntp.fail("timeout")`
+  stops it answering, and `then.ntp.queried(within=)`, `never()` and
+  `queries()` check the requests. Requests are recorded with the time they
+  were given and shown in the failure timeline.
+- Example `night-light`: a lamp on a schedule in Kyiv time from SNTP, with
+  tests for the evening, the morning, summer time and no time at all.
+- Core: `dnsService({ hosts })` and `sntpService({ clock })`; the host's
+  `start` assigns addresses to named services and returns them as `hosts`,
+  and `service_set` sets a time server's clock or makes it time out.
+- Conformance: required cases for a name resolved by the bench DNS and a
+  service off the firmware's subnet, and for SNTP through the bench DNS
+  setting the firmware's clock; the `etb-probe` firmware has `dns` and
+  `time` commands.
 
 ### Changed
 

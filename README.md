@@ -69,6 +69,7 @@ Each one is a complete PlatformIO project with its tests; CI runs them all.
 | [`button-report`](examples/button-report) | A button press sent over HTTPS with its count; a retry; a server the firmware must not trust; a reset and a power cut. |
 | [`retry-backoff`](examples/retry-backoff) | Readings every 30 s, retried after 2, 4 and 8 s, then dropped; a server that never answers. |
 | [`heartbeat-watchdog`](examples/heartbeat-watchdog) | A heartbeat every 10 s, a self-restart after 60 s without one, and the boot reason after a restart or a power cut. |
+| [`night-light`](examples/night-light) | A lamp on a schedule in Kyiv time from SNTP: switched at 20:00 in winter and summer, and kept off while the time is unknown. |
 
 ## Quick start
 
@@ -172,11 +173,13 @@ exactly what the act produced.
 | **digital input** | `sensor.set(level)` | `sensor.set(level)` | `sensor.changes()` |
 | **LED, any output** | | | `led.is_on()`, `is_off()`, `edges()`, `pattern(over="4s").is_blink(on=, period=, tolerance=)` |
 | **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
+| **time server** | `ntp.time("2026-01-15T19:59:30+02:00")`, `ntp.queried()` (condition) | `ntp.time(...)`, `ntp.fail("timeout")` | `ntp.queried(within=)`, `never()`, `queries()` |
 | **board** | | `board.reset()`, `power_off()`, `power_on()`, `power_cycle(off="5s")` | `board.restarted(reason=, within=)`, `never_restarted()`, `restarts()` |
 
 On the bench: `b.board("esp32" | "esp32s3" | "esp32c3", firmware=platformio(...) | image("merged.bin", elf=...))`,
 `b.part(name, parts.Button | parts.Led | parts.DigitalSource)`,
 `b.service(name, services.Https("api.example.com" | ip, ca=b.test_ca | b.foreign_ca))`,
+`b.service(name, services.Ntp("pool.ntp.org"))`,
 `b.wifi(ssid, password)`. A test that needs more than one Act says why:
 `@multi_act(reason="...")`.
 
@@ -205,8 +208,6 @@ CA.
   finds are below.
 - **Tested with Arduino-ESP32** on PlatformIO. A ready image from ESP-IDF
   should work through `image(...)`, but no example covers it yet.
-- **No SNTP yet.** The bench's DNS answers the names of its own servers;
-  `pool.ntp.org` and other names get "no such name".
 - **No Wi-Fi drop.** esp-emu 1.6.0 cannot take the access point away and
   bring it back ([`spike/wifi-drop.ts`](spike/wifi-drop.ts)).
 - **No I2C, SPI, 1-Wire or analog parts** yet; esp-emu has a co-simulation
@@ -240,7 +241,7 @@ gap.
 | Path | What |
 | --- | --- |
 | `python` | The pytest plugin: the `bench` fixture and the Arrange / Act / Assert gate. |
-| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS, DNS), and the JSON-RPC host. |
+| `packages/core` | Step loop, recording, in-process services (TCP, UDP, HTTP, HTTPS, DNS, SNTP), and the JSON-RPC host. |
 | `packages/engine-api` | The engine contract: neutral types and capabilities. |
 | `packages/engine-esp-emu-wasm` | Engine plugin: esp-emu's WebAssembly build. |
 | `packages/conformance` | Engine conformance suite and its reference firmware. |
