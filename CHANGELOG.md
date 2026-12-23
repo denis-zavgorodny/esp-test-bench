@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.7.1 (2026-12-23)
+
 ### Added
 
 - A documentation site, https://esp-test-bench.dev/
