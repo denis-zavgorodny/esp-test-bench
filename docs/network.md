@@ -1,3 +1,7 @@
+---
+description: "Test ESP32 Wi-Fi and HTTPS code without hardware: a mock HTTPS server with a test CA, scripted answers, failures and timeouts, retry and backoff timing, certificate checks."
+---
+
 # Servers and the network
 
 The bench has a Wi-Fi access point and a network with only the servers you

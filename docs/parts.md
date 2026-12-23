@@ -1,3 +1,7 @@
+---
+description: "Simulate buttons, digital inputs, LEDs, the serial port, reset and power for ESP32 firmware tests: click a button, check an LED blink pattern, type commands on UART."
+---
+
 # Parts and the serial port
 
 Parts are wired to the board's GPIOs in the bench description; tests reach

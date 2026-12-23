@@ -1,3 +1,7 @@
+---
+description: "API reference for esp-test-bench: the bench description, the given / when / then calls of every part and service, errors and durations."
+---
+
 # Reference
 
 These tables are generated from the code when the site is built. A method of a

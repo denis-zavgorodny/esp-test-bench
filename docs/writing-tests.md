@@ -1,3 +1,7 @@
+---
+description: "How to write ESP32 firmware tests with esp-test-bench: Arrange, Act and Assert phases, emulated time, waiting for serial lines and requests, and reading failure timelines."
+---
+
 # Writing tests
 
 ## The three phases
