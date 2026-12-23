@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{#- The home page's title says what the project is; search results show it. -#}
+{% block htmltitle %}
+  {%- if page and page.is_homepage -%}
+    <title>esp-test-bench: end-to-end tests for ESP32 firmware, without the board</title>
+  {%- else -%}
+    {{ super() }}
+  {%- endif -%}
+{% endblock %}
+
+{#- Link previews (chats, forums, social sites). -#}
+{% block extrahead %}
+  {%- if page -%}
+  {%- set title = "esp-test-bench" if page.is_homepage else page.title ~ " - esp-test-bench" -%}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="esp-test-bench">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ page.meta.description or config.site_description }}">
+  <meta property="og:url" content="{{ page.canonical_url }}">
+  <meta name="twitter:card" content="summary">
+  {%- endif -%}
+{% endblock %}

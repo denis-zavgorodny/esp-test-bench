@@ -1,3 +1,7 @@
+---
+description: "Set a PlatformIO ESP32 project up for end-to-end tests in minutes: pip install esp-test-bench, esp-test-bench init, and a first pytest test that runs the firmware in an emulator."
+---
+
 # Getting started
 
 From a PlatformIO project to a first test that passes, in about ten minutes.

@@ -1,3 +1,7 @@
+---
+description: "Run ESP32 firmware tests in CI: GitHub Actions without hardware, parallel runs with pytest-xdist on Linux, macOS and Windows, and failure reports as artifacts."
+---
+
 # CI and parallel runs
 
 ## Parallel runs

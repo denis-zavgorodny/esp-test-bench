@@ -1,3 +1,7 @@
+---
+description: "Which chips esp-test-bench emulates (ESP32, ESP32-S3, ESP32-C3), their GPIOs, and the known gaps of the esp-emu engine on each."
+---
+
 # Chips
 
 | Chip | `b.board(...)` | GPIOs | Flash pins (refused) |

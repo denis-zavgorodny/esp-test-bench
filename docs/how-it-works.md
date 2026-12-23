@@ -1,3 +1,7 @@
+---
+description: "How esp-test-bench runs ESP32 firmware in Espressif's esp-emu (WebAssembly) under a clock the bench owns, with in-process network services and a conformance suite."
+---
+
 # How it works
 
 ```

@@ -14,6 +14,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   code shown comes from the examples' files, so neither can drift from what
   CI runs. CI builds the site strictly; every push to main publishes it.
 - Docstrings for every method a test calls.
+- The site describes each page for search engines and link previews, and
+  has a robots.txt that points to its sitemap.
 
 ## 0.7.0 (2026-12-23)
 

@@ -1,3 +1,7 @@
+---
+description: "Test ESP32 firmware without the board: the real flash image runs in an emulator with virtual buttons, LEDs and HTTPS servers, driven by pytest. ESP32, S3 and C3, PlatformIO, CI."
+---
+
 # esp-test-bench
 
 **End-to-end tests for ESP32 firmware, without the board.**

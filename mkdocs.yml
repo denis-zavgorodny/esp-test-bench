@@ -1,5 +1,5 @@
 site_name: esp-test-bench
-site_description: End-to-end tests for ESP32 firmware, without the board.
+site_description: End-to-end tests for ESP32 firmware without the board, in pytest. The real image runs in an emulator with virtual parts and HTTPS servers.
 site_url: https://esp-test-bench.dev/
 repo_url: https://github.com/denis-zavgorodny/esp-test-bench
 repo_name: esp-test-bench
@@ -8,6 +8,7 @@ copyright: Apache-2.0 · Unofficial, not affiliated with or endorsed by Espressi
 
 theme:
   name: material
+  custom_dir: overrides
   features:
     - navigation.sections
     - navigation.footer

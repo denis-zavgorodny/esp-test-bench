@@ -1,3 +1,7 @@
+---
+description: "Example ESP32 firmware with end-to-end tests: LED blink, serial command line, HTTPS reports, retries with exponential backoff, a heartbeat watchdog."
+---
+
 # Examples
 
 Each example is a complete PlatformIO project with its tests, in
