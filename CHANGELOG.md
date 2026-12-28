@@ -5,6 +5,8 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+## 0.9.0 (2026-12-28)
+
 ### Added
 
 - An MQTT broker: `b.service("broker", services.Mqtt("mqtt.example.com"))`
