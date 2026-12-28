@@ -94,7 +94,8 @@ def table(what: str) -> str:
     module, cls = what.split(".")
     names = {"Button": "button", "Led": "led", "DigitalSource": "sensor", "Serial": "serial",
              "Board": "board", "Https": "api", "Ntp": "ntp", "Mqtt": "broker",
-             "Wasm": "device", "Potentiometer": "knob", "Dht22": "air", "Ssd1306": "screen"}
+             "Wasm": "device", "Potentiometer": "knob", "Dht22": "air", "Ssd1306": "screen",
+             "Sht31": "air", "Servo": "servo", "Ws2812": "strip", "Encoder": "knob"}
     return _model(getattr({"parts": parts, "services": services}[module], cls), names[cls])
 
 

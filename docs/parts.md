@@ -118,6 +118,42 @@ ESP32's ADC reads at most about 3.1 V, so a knob turned fully right reads
 --8<-- "examples/weather-station/tests/test_station.py:alarm"
 ```
 
+### Sensors on I2C
+
+`parts.Sht31(sda, scl, addr=0x44)`: an SHT31 temperature and humidity sensor,
+22.5 °C and 45 %RH until a test sets it. Arrange and Act set it the same way
+as the DHT22: `given.air.set(temperature=-12.5, humidity=33)`. Two of them
+share one bus at 0x44 and 0x45.
+
+### A servo, an LED strip and a rotary encoder
+
+`parts.Servo(pin)` is an SG90 read as PWM, from LEDC or MCPWM: 1 ms pulses
+are 0°, 2 ms 180°. `then.servo.is_at(90, tolerance=2)` checks the angle the
+pulses put the horn at, `angle()` gives it, and `is_driven()` checks that
+the pulses come at a period a servo holds on.
+
+`parts.Ws2812(pin)` is a WS2812 (NeoPixel) strip: `then.strip.shows([...])`
+checks every LED's colour as `"#rrggbb"`, first LED first; `pixels()` gives
+them and `frames()` counts the frames the firmware latched.
+
+`parts.Encoder(clk, dt, sw=None)` is a KY-040 rotary encoder with a push
+switch: `when.knob.turn(3)` turns it three detents clockwise and
+`turn(-3)` back, one detent a millisecond; `press()`, `release()` and
+`click(duration)` work its switch. `then.knob.position()` is where the knob
+is, not what the firmware counted.
+
+```python
+--8<-- "examples/dial/tests/conftest.py:bench"
+```
+
+```python
+--8<-- "examples/dial/tests/test_dial.py:turn"
+```
+
+The emulator times the PWM as the chip does, so a test sees what the servo
+would. In the `dial` example, ESP32Servo's default 10-bit timer made 90° a
+1484 µs pulse, and the test caught the servo at 87.2°.
+
 ### Any part esp-emu ships, and parts of your own
 
 `parts.Wasm(module, pins, addr=None)` puts any part on the board: `module` is

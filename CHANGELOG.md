@@ -28,6 +28,13 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   in the failure timeline.
 - Example `weather-station`: a DHT22, an OLED screen and a knob with the
   Adafruit libraries, tested against snapshots.
+- More virtual parts in the Python API: `parts.Sht31(sda=, scl=, addr=)`,
+  `parts.Servo(pin)` (`is_at(90, tolerance=)`, `angle()`, `is_driven()`),
+  `parts.Ws2812(pin)` (`shows([...])`, `pixels()`, `frames()`) and
+  `parts.Encoder(clk=, dt=, sw=)` (`turn(n)`, `press()`, `release()`,
+  `click()`, `position()`).
+- Example `dial`: a rotary encoder, a servo and an LED strip with ESP32Encoder,
+  ESP32Servo and Adafruit NeoPixel.
 
 ## 0.9.0 (2026-12-28)
 
