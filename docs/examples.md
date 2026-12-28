@@ -127,6 +127,24 @@ in summer, and checks what the lamp does when no time comes at all.
     --8<-- "examples/night-light/src/main.cpp"
     ```
 
+## weather-station
+
+A DHT22, an SSD1306 OLED screen and a knob, all virtual parts, with the
+Adafruit libraries people use for them. The tests set the air, turn the knob,
+compare the screen with snapshots and check the alarm LED.
+
+=== "tests/test_station.py"
+
+    ```python
+    --8<-- "examples/weather-station/tests/test_station.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/weather-station/src/main.cpp"
+    ```
+
 ## mqtt-lamp
 
 A lamp driven over MQTT: it follows commands on `home/lamp/set`, publishes

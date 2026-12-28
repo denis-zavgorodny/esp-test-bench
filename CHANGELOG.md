@@ -14,7 +14,20 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   Parts run in the bench's thread and are served every 20 µs of emulated time
   while any is on the board, so they answer within their protocol's timing
   and a run repeats. The conformance suite checks an analog pad, a DHT22 and
-  an I2C sensor on every chip. Not yet in the Python API.
+  an I2C sensor on every chip.
+- Virtual parts in tests: `parts.Dht22(pin)`, `parts.Potentiometer(pin)`,
+  `parts.Ssd1306(sda=, scl=)` and `parts.Wasm(module, pins=, addr=)` for any
+  part esp-emu ships or a `.wasm` part of your own. Arrange and Act set what
+  a part measures (`air.set(temperature=-7)`, `knob.set(75)`, or
+  `input("...")` in the part's own words); Assert reads what it shows when
+  the act ended (`air.was_read()`, `knob.millivolts()`, `state()`). A screen
+  is checked against a PNG snapshot next to the test
+  (`screen.matches("snapshots/x.png")`), written from the screen when it is
+  missing or with `--etb-update-snapshots`; `screen.picture()`, `lit()` and
+  `is_on()` give the rest. Parts plugged in and what the test did to them are
+  in the failure timeline.
+- Example `weather-station`: a DHT22, an OLED screen and a knob with the
+  Adafruit libraries, tested against snapshots.
 
 ## 0.9.0 (2026-12-28)
 

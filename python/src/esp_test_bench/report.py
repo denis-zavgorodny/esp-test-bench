@@ -59,6 +59,12 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
     if kind == "ntp":
         answer = f"answered {show_time(record['time'])}" if record["time"] is not None else "no answer"
         return f"{record['service']:<9} asked for the time: {answer}"
+    if kind == "part_add":
+        wiring = ", ".join(f"{pin}=GPIO{gpio}" for pin, gpio in record["pins"].items())
+        addr = f" at 0x{record['addr']:02X}" if record.get("addr") is not None else ""
+        return f"{record['name']:<9} plugged in: {record['module']} on {wiring}{addr}"
+    if kind == "part_input":
+        return f"{record['name']:<9} {record['input']}"
     if kind.startswith("mqtt_"):
         return _mqtt_line(record)
     if kind == "tls_handshake_failed":

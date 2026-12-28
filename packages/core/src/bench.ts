@@ -7,7 +7,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 
 import {
   requireCapability, type Engine, type EngineEvent, type EnginePlugin, type FirmwareImage, type Microseconds,
-  type NetEvent, type Pin, type WifiNetwork,
+  type NetEvent, type PartWiring, type Pin, type WifiNetwork,
 } from '@esp-test-bench/engine-api';
 
 import { loadEngine } from './engines.ts';
@@ -116,6 +116,34 @@ export class Bench {
     power.power(false);
     power.power(true);
     this.recording.add({ at: this.now(), kind: 'reset' });
+  }
+
+  /**
+   * Plug a virtual part in (the engine's `virtual_parts`): `module` names one
+   * the engine ships, such as "dht22", or is a part's .wasm bytes; `label`
+   * says in the recording which file that was.
+   */
+  async addPart(name: string, module: string | Uint8Array, wiring: PartWiring, label?: string): Promise<void> {
+    await requireCapability(this.engine, 'parts').add(name, module, wiring);
+    this.recording.add({ at: this.now(), kind: 'part_add', name,
+      module: typeof module === 'string' ? module : label ?? '(module)', pins: wiring.pins,
+      ...(wiring.addr !== undefined ? { addr: wiring.addr } : {}) });
+  }
+
+  /** An interaction with a part, or a value set on it: "press", "set:temperature=21.5". */
+  async partInput(name: string, input: string): Promise<void> {
+    await requireCapability(this.engine, 'parts').input(name, input);
+    this.recording.add({ at: this.now(), kind: 'part_input', name, input });
+  }
+
+  /** What a part shows now, in its own words. */
+  partState(name: string): Promise<Record<string, string> | null> {
+    return requireCapability(this.engine, 'parts').state(name);
+  }
+
+  /** What a part (a screen) draws now, in the layout it states. */
+  partRender(name: string): Promise<Uint8Array | null> {
+    return requireCapability(this.engine, 'parts').render(name);
   }
 
   uartWrite(text: string, port = 0): void {

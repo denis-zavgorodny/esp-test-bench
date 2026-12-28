@@ -5,9 +5,10 @@
  *
  * Methods:
  *   ping                                   -> "pong"
- *   start {engine, firmware, wifi?, step_us?, epoch_ms?, services?, project?}
+ *   start {engine, firmware, wifi?, step_us?, epoch_ms?, services?, parts?, project?}
  *                                          -> {engine, chip, flash, project, hosts}
  *     services: HTTP(S) services; one with a `host` is found by that name through the bench's DNS
+ *     parts: virtual parts, plugged in before the firmware runs (see PartSpec)
  *     firmware: {kind: "image", chip, flash, elf?} | {kind: "platformio", project, env}
  *   now                                    -> emulated µs
  *   phase {name}
@@ -16,6 +17,9 @@
  *   reset                                  the board's reset (EN) button
  *   pin_level {pin}                        -> true | false | null
  *   uart_write {text, port?}
+ *   part_input {name, input}               an interaction with a part, or a value: "set:temperature=21.5"
+ *   part_state {name}                      -> what the part shows, {name: value}, or null
+ *   part_render {name}                     -> what it draws, base64 in the layout it states, or null
  *   run {us}
  *   run_until {match, timeout_us}          -> the matching record
  *   recording {since?}                     -> records (engine diagnostics left out)
@@ -130,6 +134,27 @@ export interface MqttServiceSpec {
 }
 
 export type ServiceSpec = HttpServiceSpec | NtpServiceSpec | MqttServiceSpec;
+
+/** A virtual part on the board, plugged in before the firmware runs. */
+export interface PartSpec {
+  name: string;
+  /** One the engine ships, by name, or the path of a .wasm part of the test's own. */
+  module: { shipped: string } | { path: string };
+  /** The part's own pin names to GPIO numbers. */
+  pins: Record<string, number>;
+  addr?: number;
+  /** Interactions or values to give it before the firmware runs. */
+  inputs?: string[];
+}
+
+async function plugParts(bench: Bench, parts: PartSpec[] = []): Promise<void> {
+  for (const part of parts) {
+    const wiring = { pins: part.pins, ...(part.addr !== undefined ? { addr: part.addr } : {}) };
+    if ('shipped' in part.module) await bench.addPart(part.name, part.module.shipped, wiring);
+    else await bench.addPart(part.name, new Uint8Array(readFileSync(part.module.path)), wiring, part.module.path);
+    for (const input of part.inputs ?? []) await bench.partInput(part.name, input);
+  }
+}
 
 interface LiveService {
   rules: Array<Rule & { used: number }>;
@@ -287,6 +312,13 @@ async function main(): Promise<void> {
         engine: p.engine ?? 'esp-emu-wasm', firmware: firmware.image,
         wifi, stepUs: p.step_us, epochMs: p.epoch_ms, services,
       });
+      try {
+        await plugParts(bench, p.parts);
+      } catch (error) {
+        await bench.close();
+        bench = undefined;
+        throw error;
+      }
       return { engine: bench.engine.info, chip: firmware.image.chip, flash: firmware.flashPath, project, hosts };
     },
     now: () => need().now(),
@@ -294,6 +326,12 @@ async function main(): Promise<void> {
     set_pin: (p) => need().setPin(p.pin, p.level),
     pin_level: (p) => need().pinLevel(p.pin) ?? null,
     uart_write: (p) => need().uartWrite(p.text, p.port ?? 0),
+    part_input: (p) => need().partInput(p.name, p.input),
+    part_state: (p) => need().partState(p.name),
+    async part_render(p) {
+      const picture = await need().partRender(p.name);
+      return picture ? Buffer.from(picture).toString('base64') : null;
+    },
     power: (p) => need().power(p.on),
     reset: () => need().reset(),
     run: (p) => need().run(p.us),

@@ -24,7 +24,9 @@ Rules, checked as the test runs:
 
 from __future__ import annotations
 
+import base64
 import contextlib
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 
 from .conditions import Condition
@@ -68,6 +70,8 @@ class Run:
         self.checks = 0
         #: Waits in Act that gave up, as (condition, timeout) pairs; failures in Assert mention them.
         self.gave_up: list[tuple[str, str]] = []
+        #: The folder of the test's file: paths a test gives, such as snapshots, are from here.
+        self.test_dir = Path.cwd()
 
     # --- phase bookkeeping
 
@@ -99,6 +103,10 @@ class Run:
             self.act_start_us = self.now_us()
             self.first_stimulus_us = None
             self.gave_up = []
+            for model in self.description.models.values():
+                started = getattr(model, "act_started", None)
+                if started is not None:
+                    started(self)
         elif phase == "assert":
             self.act_end_us = self.now_us()
             self.snapshot = self.host.call("recording")
@@ -141,6 +149,16 @@ class Run:
 
     def run_until(self, condition: Condition, timeout_us: int) -> dict[str, Any]:
         return self.host.call("run_until", match=condition.pattern, timeout_us=timeout_us)
+
+    def part_input(self, name: str, kind: str) -> None:
+        self.host.call("part_input", name=name, input=kind)
+
+    def part_state(self, name: str) -> dict[str, str] | None:
+        return self.host.call("part_state", name=name)
+
+    def part_render(self, name: str) -> bytes | None:
+        picture = self.host.call("part_render", name=name)
+        return base64.b64decode(picture) if picture is not None else None
 
     def service_set(self, name: str, **changes: Any) -> None:
         self.host.call("service_set", name=name, **changes)

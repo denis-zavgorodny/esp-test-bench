@@ -7,14 +7,22 @@ from typing import Iterator
 
 import pytest
 
+from . import parts
 from .host import Host
 from .report import timeline, write_artifacts
 from .runtime import ArrangeError, PhaseError, TestBench
 from .static_check import check_function
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.getgroup("esp-test-bench").addoption(
+        "--etb-update-snapshots", action="store_true",
+        help="write screen snapshots from what the screens show, instead of comparing")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "multi_act(reason): allow several Act / Assert pairs in one test")
+    parts.UPDATE_SNAPSHOTS = bool(config.getoption("--etb-update-snapshots", default=False))
 
 
 @pytest.fixture(scope="session")
