@@ -24,9 +24,12 @@ export type Capability =
   /** The firmware's TCP and UDP traffic arrives as host-side flows (`Engine.net`). */
   | 'flow_network'
   /** The chip's power, as its EN (CHIP_PU) pin, is driven from the host (`Engine.power`). */
-  | 'power_control';
+  | 'power_control'
+  /** Virtual parts, device models on the chip's pins and buses, are plugged in from the host (`Engine.parts`). */
+  | 'virtual_parts';
 
-export const ALL_CAPABILITIES: readonly Capability[] = ['host_clock', 'direct_gpio', 'flow_network', 'power_control'];
+export const ALL_CAPABILITIES: readonly Capability[] = ['host_clock', 'direct_gpio', 'flow_network', 'power_control',
+  'virtual_parts'];
 
 export interface FirmwareImage {
   chip: string;
@@ -87,6 +90,7 @@ export interface Engine {
   readonly gpio?: DirectGpio;
   readonly net?: FlowNetwork;
   readonly power?: PowerControl;
+  readonly parts?: VirtualParts;
 
   /** Emulated time now. */
   now(): Microseconds;
@@ -144,6 +148,38 @@ export interface PowerControl {
   power(on: boolean): void;
 }
 
+/** How a part is wired: its own pin names to the chip's GPIO numbers, and an I2C address it takes. */
+export interface PartWiring {
+  pins: Record<string, Pin>;
+  addr?: number;
+}
+
+/**
+ * `virtual_parts`: device models on the chip's pins and buses, such as a
+ * potentiometer on an ADC pad, a DHT22 on one wire or a display on I2C. A
+ * part is a WebAssembly module in esp-emu's part format (its PART_ABI): one
+ * the engine ships, by name, or the bytes of one of the test's own. Parts
+ * answer within the step that asks them, so a run with parts repeats.
+ */
+export interface VirtualParts {
+  /** Names of the parts the engine ships, such as "dht22". */
+  shipped(): readonly string[];
+  /**
+   * Plug a part in, before the firmware runs or while it does. Resolves once
+   * the engine accepted it; rejects with the reason it was refused (a pad
+   * taken, a pad the chip lacks, a module that is not a part).
+   */
+  add(name: string, module: string | Uint8Array, wiring: PartWiring): Promise<void>;
+  /** Take a part off: what it drove is let go, an address it answered has nobody on it. */
+  remove(name: string): void;
+  /** An interaction, in the part's own words: "press", "more", or a value, "set:temperature=21.5". */
+  input(name: string, kind: string): Promise<void>;
+  /** What the part shows, as `{ name: value }` in its own words; null for a part that shows nothing. */
+  state(name: string): Promise<Record<string, string> | null>;
+  /** What the part draws (a screen), in the layout it states; null when it draws nothing. */
+  render(name: string): Promise<Uint8Array | null>;
+}
+
 /** What a plugin package exports by default. */
 export interface EnginePlugin {
   name: string;
@@ -158,6 +194,7 @@ export function capabilitiesOf(engine: Engine): Set<Capability> {
   if (engine.gpio) caps.add('direct_gpio');
   if (engine.net) caps.add('flow_network');
   if (engine.power) caps.add('power_control');
+  if (engine.parts) caps.add('virtual_parts');
   return caps;
 }
 
@@ -174,13 +211,13 @@ export class MissingCapability extends Error {
   }
 }
 
-export function requireCapability<K extends 'clock' | 'gpio' | 'net' | 'power'>(
+export function requireCapability<K extends 'clock' | 'gpio' | 'net' | 'power' | 'parts'>(
   engine: Engine, member: K,
 ): NonNullable<Engine[K]> {
   const value = engine[member];
   if (!value) {
     const capability = ({ clock: 'host_clock', gpio: 'direct_gpio', net: 'flow_network',
-      power: 'power_control' } as const)[member];
+      power: 'power_control', parts: 'virtual_parts' } as const)[member];
     throw new MissingCapability(capability, engine.info.name);
   }
   return value as NonNullable<Engine[K]>;

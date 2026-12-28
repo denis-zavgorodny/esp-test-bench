@@ -13,13 +13,14 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_EPOCH_MS } from '@esp-test-bench/engine-api';
 import type {
   DirectGpio, Engine, EngineEvent, EngineOptions, EnginePlugin, FlowNetwork, HostClock,
-  Microseconds, NetEvent, Pin, PowerControl,
+  Microseconds, NetEvent, PartWiring, Pin, PowerControl, VirtualParts,
 } from '@esp-test-bench/engine-api';
 
-import { ESP_EMU_VERSION, espEmuPackageDir } from './fetch.ts';
+import { cosimDirs, ESP_EMU_VERSION, espEmuPackageDir } from './fetch.ts';
+import { EmuParts, type CosimEmulator } from './parts.ts';
 
 /** The part of esp-emu's wasm-bindgen API this adapter uses. */
-interface WasmEmulator {
+interface WasmEmulator extends CosimEmulator {
   load_default_rom(): void;
   set_wifi_config(ssid: string, password: string): void;
   load_firmware(data: Uint8Array): void;
@@ -62,6 +63,15 @@ const NET_TCP_DATA = 2;
 const NET_TCP_CLOSE = 3;
 const NET_UDP = 4;
 
+/**
+ * While parts are on the board, emulated time moves in slices this short and
+ * the parts are served after each, so a part's answer to a pin edge reaches
+ * the chip at most this late. A part that answers in a window the firmware
+ * opens, such as a DHT22 30 µs after the start pulse, needs it short:
+ * Adafruit's DHT library reads nothing at 100 µs and reads every time at 20.
+ */
+const PART_SLICE_US = 20;
+
 let compiled: Promise<{ dir: string; module: WebAssembly.Module }> | undefined;
 let instances = 0;
 
@@ -71,7 +81,7 @@ let instances = 0;
  * differently from a fresh one, so each engine imports its own copy of the
  * glue. The WASM is compiled only once.
  */
-async function loadModule(): Promise<EspEmuModule> {
+async function loadModule(): Promise<{ mod: EspEmuModule; dir: string }> {
   compiled ??= (async () => {
     const dir = await espEmuPackageDir();
     return { dir, module: await WebAssembly.compile(readFileSync(join(dir, 'esp_emu_bg.wasm'))) };
@@ -80,7 +90,7 @@ async function loadModule(): Promise<EspEmuModule> {
   const url = `${pathToFileURL(join(dir, 'esp_emu.js')).href}?instance=${++instances}`;
   const mod = (await import(url)) as EspEmuModule;
   mod.initSync({ module });
-  return mod;
+  return { mod, dir };
 }
 
 type LogLevel = 'info' | 'warn' | 'error';
@@ -160,6 +170,8 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   readonly gpio: DirectGpio = this;
   readonly net: FlowNetwork = this;
   readonly power: PowerControl = { power: (on) => this.setPower(on) };
+  readonly parts: VirtualParts;
+  private readonly partsHost: EmuParts;
 
   private readonly emu: WasmEmulator;
   /** Diagnostics printed while the engine was created, reported with the first step. */
@@ -182,11 +194,53 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
 
   private readonly pins: (typeof CHIP_PINS)[Chip];
 
-  constructor(emu: WasmEmulator, chip: Chip, startupLogs: Array<[LogLevel, string]>, epochMs: number) {
+  constructor(emu: WasmEmulator, chip: Chip, startupLogs: Array<[LogLevel, string]>, epochMs: number,
+    packageDir: string) {
     this.emu = emu;
     this.pins = CHIP_PINS[chip];
     this.pendingLogs = startupLogs;
     this.epochMs = epochMs;
+    this.partsHost = new EmuParts(emu, cosimDirs(packageDir));
+    // What the glue and the emulator print while a part is handled goes with the next step's events.
+    const host = this.partsHost;
+    this.parts = {
+      shipped: () => host.shipped(),
+      add: (name: string, module: string | Uint8Array, wiring: PartWiring) => this.quietly(() => host.add(name, module, wiring)),
+      remove: (name: string) => this.quietly(() => host.remove(name)),
+      input: (name: string, kind: string) => this.quietly(() => host.input(name, kind)),
+      state: (name: string) => this.quietly(() => host.state(name)),
+      render: (name: string) => this.quietly(() => host.render(name)),
+    };
+  }
+
+  /**
+   * Run `fn` with the engine's console and clock, keeping what it printed for
+   * the next step's events; for a promise, until it settles. Nothing else runs
+   * on the bench meanwhile: its requests are handled one at a time.
+   */
+  private quietly<T>(fn: () => T): T {
+    const logs: Array<[LogLevel, string]> = [];
+    const saved = { log: console.log, warn: console.warn, error: console.error, now: Date.now };
+    const grab = (level: LogLevel) => (...args: unknown[]) => {
+      logs.push([level, args.map((a) => (typeof a === 'string' ? a : String(a))).join(' ')]);
+    };
+    Object.assign(console, { log: grab('info'), warn: grab('warn'), error: grab('error') });
+    Date.now = () => this.epochMs + Math.floor(this.now() / 1000);
+    const restore = () => {
+      Object.assign(console, { log: saved.log, warn: saved.warn, error: saved.error });
+      Date.now = saved.now;
+      this.pendingLogs.push(...logs);
+    };
+    let value: T;
+    try {
+      value = fn();
+    } catch (error) {
+      restore();
+      throw error;
+    }
+    if (value instanceof Promise) return value.finally(restore) as T;
+    restore();
+    return value;
   }
 
   now(): Microseconds {
@@ -221,14 +275,17 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
     if (this.emu.faulted()) return events;
 
     const target = this.now() + us;
+    const slice = this.partsHost.active ? PART_SLICE_US : us;
     // run_until counts cycles; the firmware may change the CPU clock part-way,
     // so run again for whatever emulated time is still missing.
-    for (let i = 0; i < 16 && this.now() < target && !this.emu.faulted(); i++) {
-      const remaining = target - this.now();
+    const limit = 16 + 2 * Math.ceil(us / slice);
+    for (let i = 0; i < limit && this.now() < target && !this.emu.faulted(); i++) {
+      const remaining = Math.min(slice, target - this.now());
       const cycles = Math.max(1, Math.round(this.emu.cycles_per_us() * remaining));
       const uart = this.emu.run_until(cycles);
       if (uart) events.push({ kind: 'uart', at: this.now(), port: 0, data: uart });
       if (this.emu.needs_restart()) this.restart(events);
+      if (this.partsHost.active) this.partsHost.service();
     }
 
     const at = this.now();
@@ -305,7 +362,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
 
 const plugin: EnginePlugin = {
   name: 'esp-emu-wasm',
-  capabilities: ['host_clock', 'direct_gpio', 'flow_network', 'power_control'],
+  capabilities: ['host_clock', 'direct_gpio', 'flow_network', 'power_control', 'virtual_parts'],
 
   async create(options: EngineOptions): Promise<Engine> {
     const { firmware, wifi } = options;
@@ -313,7 +370,7 @@ const plugin: EnginePlugin = {
     if (!(CHIPS as readonly string[]).includes(firmware.chip)) {
       throw new Error(`esp-emu-wasm adapter supports ${CHIPS.join(', ')}, not ${firmware.chip}`);
     }
-    const mod = await loadModule();
+    const { mod, dir } = await loadModule();
     const { value: emu, logs } = inEngineHost(() => epochMs, () => {
       const emu = new mod.WasmEmulator(firmware.chip);
       emu.load_default_rom();
@@ -323,7 +380,7 @@ const plugin: EnginePlugin = {
       emu.net_enable(true);
       return emu;
     });
-    return new EspEmuWasmEngine(emu, firmware.chip as Chip, logs, epochMs);
+    return new EspEmuWasmEngine(emu, firmware.chip as Chip, logs, epochMs, dir);
   },
 };
 

@@ -17,6 +17,11 @@
 //                        ETB time <unix seconds> after <ms> ms | ETB time timeout
 //   select <ms>          select() on an idle UDP socket with a timeout:
 //                        ETB select returned <n> after <ms> ms
+//   adc <pin>            analogReadMilliVolts() on that pin: ETB adc <mV>
+//   dht <pin>            reads a DHT22 on that pin, bit by bit with micros():
+//                        ETB dht <°C> <%RH> | ETB dht error <stage>
+//   sht31 <sda> <scl>    a single-shot measurement from an SHT31 at 0x44 over I2C:
+//                        ETB sht31 <°C> <%RH> | ETB sht31 error <what>
 //   restart              ESP.restart()
 //   panic                abort(), a fault the engine should report
 //
@@ -28,6 +33,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <Wire.h>
 #include <esp_system.h>
 #include <time.h>
 #include <lwip/sockets.h>
@@ -38,6 +44,37 @@ static const int OUT_PIN = 2;
 static String line;
 static unsigned long nextTick = 0;
 static int lastIn = -1;
+
+/** Microseconds the pin stayed at `level`, or -1 after `timeoutUs`. */
+static long whileLevel(int pin, int level, unsigned long timeoutUs) {
+    const unsigned long start = micros();
+    while (digitalRead(pin) == level) {
+        if (micros() - start > timeoutUs) return -1;
+    }
+    return static_cast<long>(micros() - start);
+}
+
+/** One DHT22 reading: 0, or the stage it failed at. */
+static int readDht(int pin, float *celsius, float *humidity) {
+    uint8_t data[5] = {0, 0, 0, 0, 0};
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    delay(2);  // the start pulse: at least 1 ms low
+    pinMode(pin, INPUT_PULLUP);
+    if (whileLevel(pin, HIGH, 200) < 0) return 1;  // the sensor answers within 20-40 us
+    if (whileLevel(pin, LOW, 200) < 0) return 2;   // 80 us low
+    if (whileLevel(pin, HIGH, 200) < 0) return 3;  // 80 us high
+    for (int i = 0; i < 40; i++) {
+        if (whileLevel(pin, LOW, 200) < 0) return 4;  // 50 us low before each bit
+        const long high = whileLevel(pin, HIGH, 200);  // 26-28 us is a 0, 70 us a 1
+        if (high < 0) return 5;
+        data[i / 8] = static_cast<uint8_t>((data[i / 8] << 1) | (high > 45 ? 1 : 0));
+    }
+    if (static_cast<uint8_t>(data[0] + data[1] + data[2] + data[3]) != data[4]) return 6;
+    *humidity = ((data[0] << 8) | data[1]) / 10.0f;
+    *celsius = (((data[2] & 0x7f) << 8) | data[3]) / 10.0f * ((data[2] & 0x80) ? -1 : 1);
+    return 0;
+}
 
 static void handle(const String &cmd) {
     if (cmd.startsWith("echo ")) {
@@ -129,6 +166,33 @@ static void handle(const String &cmd) {
         const int res = select(fd + 1, &readSet, nullptr, nullptr, &tv);
         Serial.printf("ETB select returned %d after %lu ms\n", res, millis() - start);
         close(fd);
+    } else if (cmd.startsWith("adc ")) {
+        Serial.printf("ETB adc %lu\n", static_cast<unsigned long>(analogReadMilliVolts(cmd.substring(4).toInt())));
+    } else if (cmd.startsWith("dht ")) {
+        float celsius = 0, humidity = 0;
+        const int error = readDht(cmd.substring(4).toInt(), &celsius, &humidity);
+        if (error) Serial.printf("ETB dht error %d\n", error);
+        else Serial.printf("ETB dht %.1f %.1f\n", celsius, humidity);
+    } else if (cmd.startsWith("sht31 ")) {
+        const int space = cmd.indexOf(' ', 6);
+        Wire.begin(cmd.substring(6, space).toInt(), cmd.substring(space + 1).toInt());
+        Wire.beginTransmission(0x44);
+        Wire.write(0x24);  // single shot, high repeatability, no clock stretching
+        Wire.write(0x00);
+        const int sent = Wire.endTransmission();
+        delay(20);
+        uint8_t raw[6];
+        if (sent != 0) {
+            Serial.printf("ETB sht31 error write %d\n", sent);
+        } else if (Wire.requestFrom(0x44, 6) != 6) {
+            Serial.println("ETB sht31 error read");
+        } else {
+            for (uint8_t &b : raw) b = Wire.read();
+            const float celsius = -45 + 175 * ((raw[0] << 8) | raw[1]) / 65535.0f;
+            const float humidity = 100 * ((raw[3] << 8) | raw[4]) / 65535.0f;
+            Serial.printf("ETB sht31 %.1f %.1f\n", celsius, humidity);
+        }
+        Wire.end();
     } else if (cmd == "restart") {
         Serial.println("ETB restarting");
         Serial.flush();
