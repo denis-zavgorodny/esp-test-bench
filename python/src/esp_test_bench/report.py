@@ -59,6 +59,8 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
     if kind == "ntp":
         answer = f"answered {show_time(record['time'])}" if record["time"] is not None else "no answer"
         return f"{record['service']:<9} asked for the time: {answer}"
+    if kind.startswith("mqtt_"):
+        return _mqtt_line(record)
     if kind == "tls_handshake_failed":
         return f"{record['service']:<9} TLS handshake broken off ({record['reason']})"
     if kind == "power":
@@ -74,6 +76,48 @@ def _line(record: dict[str, Any], pins: dict[int, str]) -> str | None:
     if kind == "phase":
         return f"--------- {record['phase']} ---------"
     return None  # engine diagnostics, TCP and UDP bookkeeping
+
+
+_MQTT_CODES = {0: "accepted", 1: "refused: protocol version", 2: "refused: client id", 3: "refused: server unavailable",
+               4: "refused: bad login", 5: "refused: not authorized"}
+
+
+def _payload(record: dict[str, Any]) -> str:
+    if record["payload"] is None:
+        return f"0x{record.get('payload_hex', '')}"
+    text = record["payload"]
+    return repr(text if len(text) <= 60 else text[:57] + "...")
+
+
+def _mqtt_line(record: dict[str, Any]) -> str | None:
+    kind, service = record["kind"], f"{record['service']:<9}"
+    flags = lambda r: f" (QoS {r['qos']}{', retained' if r['retain'] else ''})"  # noqa: E731
+    if kind == "mqtt_connect":
+        will = record["will"]
+        will_text = f", will {will['topic']} {_payload(will)}" if will else ""
+        return (f"{service} CONNECT {record['client_id']!r}, keep-alive {record['keepalive_s']} s{will_text}: "
+                f"{_MQTT_CODES.get(record['return_code'], record['return_code'])}")
+    if kind == "mqtt_publish":
+        message = f"{record['topic']} {_payload(record)}{flags(record)}"
+        if record["by"] == "firmware":
+            return f"{service} <- {message}"
+        if record["by"] == "will":
+            return f"{service} sends the will of {record['client_id']!r}: {message}"
+        return f"{service} bench publishes {message}"
+    if kind == "mqtt_delivered":
+        return f"{service} -> {record['client_id']!r}: {record['topic']} {_payload(record)}{flags(record)}"
+    if kind == "mqtt_subscribe":
+        granted = "refused" if record["granted"] == 0x80 else f"QoS {record['granted']}"
+        return f"{service} {record['client_id']!r} subscribes to {record['filter']} ({granted})"
+    if kind == "mqtt_unsubscribe":
+        return f"{service} {record['client_id']!r} unsubscribes from {', '.join(record['filters'])}"
+    if kind == "mqtt_disconnect":
+        return f"{service} {record['client_id']!r} disconnected ({record['reason']})"
+    if kind == "mqtt_ping":
+        return f"{service} ping from {record['client_id']!r}"
+    if kind == "mqtt_protocol_error":
+        return f"{service} protocol error: {record['reason']}"
+    return None
 
 
 def timeline(run: Run, records: list[dict[str, Any]]) -> str:

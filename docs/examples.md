@@ -126,3 +126,23 @@ in summer, and checks what the lamp does when no time comes at all.
     ```cpp
     --8<-- "examples/night-light/src/main.cpp"
     ```
+
+## mqtt-lamp
+
+A lamp driven over MQTT: it follows commands on `home/lamp/set`, publishes
+its state, announces itself with a retained `online` and leaves a will of
+`offline`. The tests send it commands, retained and unknown ones, press its
+button, drop its connection, silence the broker and refuse it, and check
+how it comes back.
+
+=== "tests/test_lamp.py"
+
+    ```python
+    --8<-- "examples/mqtt-lamp/tests/test_lamp.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/mqtt-lamp/src/main.cpp"
+    ```

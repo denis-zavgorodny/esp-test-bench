@@ -7,6 +7,10 @@ checked. Requests are recorded with their emulated time.
 `Ntp` is a time server: it answers SNTP with a clock the test sets and
 can move.
 
+`Mqtt` is an MQTT 3.1.1 broker: the test publishes to the firmware's
+subscriptions, drops its connection or takes the broker down, and checks
+what the firmware published, its will and its subscriptions.
+
 The bench network has its own DNS: a service given a host name is found by
 that name, so the firmware keeps the URL it uses in production. A name no
 service has gets "no such name" at once.
@@ -21,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .conditions import Condition, http_request, ntp_query
+from .conditions import Condition, http_request, mqtt_connected, mqtt_published, mqtt_subscribed, ntp_query
 from .durations import allowance, micros, show
 
 if TYPE_CHECKING:
@@ -357,9 +361,281 @@ class Ntp(Service):
         return self._queries(run)
 
 
+_RETURN_CODES = {0: "accepted", 1: "unacceptable protocol version", 2: "identifier rejected",
+                 3: "server unavailable", 4: "bad user name or password", 5: "not authorized"}
+
+
+def _payload_matches(record: dict[str, Any], payload: str | bytes | None, json: Any) -> bool:
+    if isinstance(payload, bytes):
+        have = record.get("payload_hex") or (record["payload"] or "").encode().hex()
+        if have != payload.hex():
+            return False
+    elif payload is not None and record["payload"] != payload:
+        return False
+    if json is not None:
+        try:
+            body = jsonlib.loads(record["payload"] or "")
+        except ValueError:
+            return False
+        if not _subset(json, body):
+            return False
+    return True
+
+
+def _shown_payload(record: dict[str, Any]) -> str:
+    if record["payload"] is None:
+        return f"0x{record.get('payload_hex', '')}"
+    text = record["payload"]
+    return repr(text if len(text) <= 60 else text[:57] + "...")
+
+
+class Mqtt(Service):
+    def __init__(self, hostname: str, port: int | None = None, ca: Any = None,
+                 certificate: tuple[str | Path, str | Path] | None = None,
+                 username: str | None = None, password: str | None = None):
+        """
+        hostname     the broker the firmware connects to: a name such as "mqtt.example.com", which the
+                     bench's DNS answers with an address of the service, or an IPv4 address
+        port         1883, or 8883 with TLS
+        ca           b.test_ca: TLS with a certificate from the project's test CA; b.foreign_ca: from a
+                     CA the firmware does not trust; None (default): no TLS
+        certificate  (cert PEM, key PEM) files instead, for a broker the firmware trusts otherwise
+        username     the login the broker requires (with password); any login is accepted if left out
+
+        Every session is clean: the broker keeps no subscriptions or messages for a client that is
+        away, and resends nothing unacknowledged.
+        """
+        tls = ca is not None or certificate is not None
+        super().__init__(hostname, port if port is not None else (8883 if tls else 1883))
+        if ca is not None and ca not in (TEST_CA, FOREIGN_CA):
+            raise ValueError(f"ca={ca!r}: give b.test_ca or b.foreign_ca, or certificate=(cert, key)")
+        if (username is None) != (password is None):
+            raise ValueError("give both username and password, or neither")
+        self.ca = ca
+        self.certificate = certificate
+        self.username, self.password = username, password
+        self.retained: list[dict[str, Any]] = []
+
+    def spec(self) -> dict[str, Any]:
+        spec = self._spec("mqtt")
+        if self.certificate:
+            spec["tls"] = {"cert": str(Path(self.certificate[0]).resolve()),
+                           "key": str(Path(self.certificate[1]).resolve())}
+        elif self.ca is not None:
+            spec["tls"] = self.ca.tls
+        if self.username is not None:
+            spec["username"], spec["password"] = self.username, self.password
+        spec["retained"] = self.retained
+        return spec
+
+    @staticmethod
+    def _message(topic: str, payload: str | bytes | None, json: Any, qos: int, retain: bool) -> dict[str, Any]:
+        if not topic or "+" in topic or "#" in topic:
+            raise ValueError(f"{topic!r}: publish to a topic, without wildcards")
+        if qos not in (0, 1, 2):
+            raise ValueError(f"qos={qos!r}: 0, 1 or 2")
+        if (payload is None) == (json is None):
+            raise ValueError("give the payload, or json=...")
+        message: dict[str, Any] = {"topic": topic, "qos": qos, "retain": retain}
+        if json is not None:
+            message["payload"] = jsonlib.dumps(json)
+        elif isinstance(payload, bytes):
+            message["payload_hex"] = payload.hex()
+        else:
+            message["payload"] = payload
+        return message
+
+    # --- Arrange
+
+    def arrange_retained(self, run: Run, topic: str, payload: str | bytes | None = None, json: Any = None,
+                         qos: int = 0) -> None:
+        """A retained message the broker holds: the firmware gets it as it subscribes, as from a real broker that kept the last one."""
+        message = self._message(topic, payload, json, qos, True)
+        if run.booted:
+            run.service_set(self.name, publish=message)
+        elif "payload_hex" in message:
+            raise ValueError("a retained message before boot takes text or json=, not bytes")
+        else:
+            self.retained.append(message)
+
+    def arrange_connected(self, run: Run, client_id: str | None = None) -> Condition:
+        """A condition for boot(until=...): the broker accepts the firmware's CONNECT."""
+        return mqtt_connected(self.name, client_id)
+
+    def arrange_subscribed(self, run: Run, filter: str) -> Condition:
+        """A condition for boot(until=...): the firmware subscribes to `filter`, as it wrote it."""
+        return mqtt_subscribed(self.name, filter)
+
+    def arrange_published(self, run: Run, topic: str, payload: str | None = None) -> Condition:
+        """A condition for boot(until=...): the firmware publishes to `topic` (with this payload)."""
+        return mqtt_published(self.name, topic, payload)
+
+    # --- Act
+
+    act_connected = arrange_connected
+    act_subscribed = arrange_subscribed
+    act_published = arrange_published
+
+    def act_publish(self, run: Run, topic: str, payload: str | bytes | None = None, json: Any = None,
+                    qos: int = 0, retain: bool = False) -> None:
+        """Publish as another client would: every matching subscription gets it, at the lower of the two QoS."""
+        message = self._message(topic, payload, json, qos, retain)
+        run.stimulus()
+        run.service_set(self.name, publish=message)
+
+    def act_drop(self, run: Run) -> None:
+        """Close every open connection, as a broken link would: the broker sends their wills."""
+        run.stimulus()
+        run.service_set(self.name, drop=True)
+
+    def act_fail(self, run: Run, how: str | int) -> None:
+        """From now on: "down" (open connections close, new ones are refused), "timeout" (connections
+        open, but nothing is answered, pings included), or a CONNACK return code 1-5 for each new
+        connection (3 "server unavailable", 4 "bad user name or password", 5 "not authorized")."""
+        if not (how in ("down", "timeout") or (isinstance(how, int) and 1 <= how <= 5)):
+            raise ValueError(f'fail() takes "down", "timeout" or a CONNACK return code 1-5, not {how!r}')
+        run.stimulus()
+        run.service_set(self.name, failure=how)
+
+    def act_recover(self, run: Run) -> None:
+        """The broker works again after fail(...)."""
+        run.stimulus()
+        run.service_set(self.name, failure=None)
+
+    # --- Assert
+
+    def _records(self, run: Run, kind: str) -> list[dict[str, Any]]:
+        return [r for r in run.act_records(kind) if r["service"] == self.name]
+
+    def _publishes(self, run: Run, topic: str | None = None, payload: str | bytes | None = None,
+                   json: Any = None, qos: int | None = None, retain: bool | None = None,
+                   by: str = "firmware") -> list[dict[str, Any]]:
+        return [r for r in self._records(run, "mqtt_publish")
+                if r["by"] == by
+                and (topic is None or r["topic"] == topic)
+                and _payload_matches(r, payload, json)
+                and (qos is None or r["qos"] == qos)
+                and (retain is None or r["retain"] == retain)]
+
+    def _seen(self, run: Run) -> str:
+        publishes = self._publishes(run)
+        if not publishes:
+            return f"; the firmware published nothing on {self.name} during the act"
+        lines = [f"  +{run.since_reference(r)}  {r['topic']} {_shown_payload(r)} (QoS {r['qos']}"
+                 f"{', retained' if r['retain'] else ''})" for r in publishes]
+        return f"; the firmware published on {self.name}:\n" + "\n".join(lines)
+
+    def assert_published(self, run: Run, topic: str, payload: str | bytes | None = None, json: Any = None,
+                         qos: int | None = None, retain: bool | None = None,
+                         within: str | float | None = None) -> dict[str, Any]:
+        """The firmware published to `topic` during the act; `payload` exactly (text or bytes), `json` a
+        subset of a JSON payload; with `within`, that long after the act's first stimulus. Returns the first."""
+        run.check()
+        matching = self._publishes(run, topic, payload, json, qos, retain)
+        if within is not None:
+            limit = run.reference_us() + micros(within)
+            matching = [r for r in matching if r["at"] <= limit]
+        if matching:
+            return matching[0]
+        what = repr(topic)
+        if payload is not None:
+            what += f" = {payload!r}"
+        if json is not None:
+            what += f" with {json!r}"
+        details = ", ".join(f"{k} {v}" for k, v in (("QoS", qos), ("retain", retain)) if v is not None)
+        if details:
+            what += f" ({details})"
+        when = f" within {within} of the first stimulus" if within is not None else " during the act"
+        raise AssertionError(f"the firmware did not publish {what} on {self.name}{when}" + self._seen(run))
+
+    def assert_never(self, run: Run, topic: str | None = None, payload: str | bytes | None = None,
+                     json: Any = None) -> None:
+        """The firmware published nothing that matches during the act (nothing at all, without arguments)."""
+        run.check()
+        matching = self._publishes(run, topic, payload, json)
+        if matching:
+            first = matching[0]
+            raise AssertionError(f"the firmware published {first['topic']} {_shown_payload(first)} on {self.name} "
+                                 f"{run.since_reference(first)} after the first stimulus" + self._seen(run))
+
+    def assert_publishes(self, run: Run, topic: str | None = None) -> list[dict[str, Any]]:
+        """The firmware's messages of the act (to `topic`), for checks of your own: topic, payload, qos, retain, at."""
+        return self._publishes(run, topic)
+
+    def assert_subscribed(self, run: Run, filter: str, qos: int | None = None) -> dict[str, Any]:
+        """The firmware subscribed to `filter` (as it wrote it) during the act; with `qos`, asked for that QoS."""
+        run.check()
+        subs = self._records(run, "mqtt_subscribe")
+        matching = [r for r in subs if r["filter"] == filter and (qos is None or r["qos"] == qos)]
+        if matching:
+            return matching[0]
+        seen = ", ".join(f"{r['filter']!r} (QoS {r['qos']})" for r in subs) or "nothing"
+        want = f"{filter!r}" + (f" with QoS {qos}" if qos is not None else "")
+        raise AssertionError(f"the firmware did not subscribe to {want} on {self.name} during the act; "
+                             f"it subscribed to {seen}")
+
+    def assert_connected(self, run: Run, client_id: str | None = None, username: str | None = None,
+                         keepalive: str | float | None = None, will: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The broker accepted a CONNECT from the firmware during the act: with this client id, login,
+        keep-alive (a duration, "15s") and `will` (a subset of {topic, payload, qos, retain}). Returns the first."""
+        run.check()
+        connects = self._records(run, "mqtt_connect")
+        matching = [r for r in connects if r["return_code"] == 0
+                    and (client_id is None or r["client_id"] == client_id)
+                    and (username is None or r["username"] == username)
+                    and (keepalive is None or r["keepalive_s"] * 1_000_000 == micros(keepalive))
+                    and (will is None or (r["will"] is not None and _subset(will, r["will"])))]
+        if matching:
+            return matching[0]
+        if not connects:
+            raise AssertionError(f"the firmware did not connect to {self.name} during the act")
+        seen = "\n".join(
+            f"  +{run.since_reference(r)}  {r['client_id']!r} user {r['username']!r}, keep-alive {r['keepalive_s']} s, "
+            f"will {r['will']!r}: {_RETURN_CODES.get(r['return_code'], r['return_code'])}" for r in connects)
+        raise AssertionError(f"no CONNECT to {self.name} during the act matches; the broker saw:\n{seen}")
+
+    def assert_connections(self, run: Run) -> list[dict[str, Any]]:
+        """Every CONNECT of the act, refused ones too (`return_code` not 0), for checks of your own."""
+        return self._records(run, "mqtt_connect")
+
+    def assert_will_published(self, run: Run, topic: str | None = None, payload: str | bytes | None = None
+                              ) -> dict[str, Any]:
+        """The broker sent a client's will during the act, because its connection ended without DISCONNECT."""
+        run.check()
+        matching = self._publishes(run, topic, payload, by="will")
+        if matching:
+            return matching[0]
+        want = (f" to {topic!r}" if topic else "") + (f" = {payload!r}" if payload is not None else "")
+        sent = self._publishes(run, by="will")
+        if sent:
+            seen = ", ".join(f"{r['topic']} {_shown_payload(r)} of {r['client_id']!r}" for r in sent)
+            raise AssertionError(f"{self.name} sent no will{want} during the act; it sent {seen}")
+        ends = self._records(run, "mqtt_disconnect")
+        seen = ", ".join(f"{r['client_id']!r} ({r['reason']})" for r in ends) or "none"
+        raise AssertionError(f"{self.name} sent no will{want} during the act; connections that ended: {seen}")
+
+    def assert_disconnected(self, run: Run, reason: str | None = None) -> dict[str, Any]:
+        """A connection to the broker ended during the act; `reason` one of "disconnect" (the client
+        said so), "closed", "keepalive", "taken_over", "dropped", "protocol_error"."""
+        run.check()
+        ends = self._records(run, "mqtt_disconnect")
+        matching = [r for r in ends if reason is None or r["reason"] == reason]
+        if matching:
+            return matching[0]
+        seen = ", ".join(r["reason"] for r in ends) or "none ended"
+        raise AssertionError(f"no connection to {self.name} ended{f' with {reason!r}' if reason else ''} "
+                             f"during the act ({seen})")
+
+    def assert_gaps(self, run: Run, topic: str, first: int | None = None) -> Gaps:
+        """Intervals between the firmware's messages to `topic`."""
+        times = [r["at"] for r in self._publishes(run, topic)]
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        return Gaps(run, gaps[:first] if first is not None else gaps, topic, "messages")
+
+
 class Gaps:
-    def __init__(self, run: Run, gaps_us: list[int], path: str):
-        self._run, self.gaps_us, self._path = run, gaps_us, path
+    def __init__(self, run: Run, gaps_us: list[int], path: str, what: str = "requests"):
+        self._run, self.gaps_us, self._path, self._what = run, gaps_us, path, what
 
     def approx(self, expected: list[str | float], tolerance: str | float = "10%") -> None:
         """Each gap is close to its expected value: within a duration, or a percentage of it."""
@@ -372,10 +648,10 @@ class Gaps:
         self._run.check()
         got = ", ".join(show(g) for g in self.gaps_us)
         if len(self.gaps_us) != len(expected):
-            raise AssertionError(f"{len(self.gaps_us)} gaps between requests to {self._path} ({got}), "
+            raise AssertionError(f"{len(self.gaps_us)} gaps between {self._what} to {self._path} ({got}), "
                                  f"expected {len(expected)}")
         for i, (gap, want) in enumerate(zip(self.gaps_us, expected)):
             want_us = micros(want)
             if abs(gap - want_us) > allowance(want_us, tolerance):
-                raise AssertionError(f"gap {i + 1} between requests to {self._path} is {show(gap)}, "
+                raise AssertionError(f"gap {i + 1} between {self._what} to {self._path} is {show(gap)}, "
                                      f"expected {show(want_us)} ± {tolerance} (all gaps: {got})")

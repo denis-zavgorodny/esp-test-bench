@@ -1,5 +1,5 @@
 ---
-description: "Test ESP32 Wi-Fi, HTTPS and SNTP code without hardware: mock servers under their real host names, a test CA, scripted answers, failures and timeouts, retry timing, certificate checks, a time server the test controls."
+description: "Test ESP32 Wi-Fi, HTTPS, SNTP and MQTT code without hardware: mock servers under their real host names, a test CA, scripted answers, failures and timeouts, retry timing, certificate checks, a time server and an MQTT broker the test controls."
 ---
 
 # Servers and the network
@@ -158,3 +158,68 @@ failure timeline shows it:
 ```
 
 <!-- api: services.Ntp -->
+
+## An MQTT broker
+
+`services.Mqtt(hostname, port=1883, ca=None, username=None, password=None)`
+is an MQTT 3.1.1 broker (3.1 clients connect too). With `ca=b.test_ca` it
+speaks TLS, on port 8883 unless told otherwise; with a `username` it
+refuses any other login, as a real broker would.
+
+```python
+--8<-- "examples/mqtt-lamp/tests/conftest.py"
+```
+
+The broker records what the firmware does on its connection: CONNECT with
+the client id, login, keep-alive and will, each SUBSCRIBE, each message it
+publishes, its pings, and how the connection ended. Assert checks them:
+
+```python
+--8<-- "examples/mqtt-lamp/tests/test_lamp.py:connect"
+```
+
+The test stands in for every other client: `when.broker.publish(topic,
+payload)` reaches each matching subscription (`+` and `#` included) at the
+lower of the two QoS, and `given.broker.retained(...)` leaves a message the
+firmware gets as soon as it subscribes.
+
+```python
+--8<-- "examples/mqtt-lamp/tests/test_lamp.py:command"
+```
+
+Connections can break. `when.broker.drop()` closes them as a broken link
+would, and the broker sends each client's will, as it must when a client
+goes without a DISCONNECT:
+
+```python
+--8<-- "examples/mqtt-lamp/tests/test_lamp.py:drop"
+```
+
+`when.broker.fail(...)` keeps failing until `when.broker.recover()`:
+`"down"` closes the connections and refuses new ones, a number from 1 to 5
+refuses each CONNECT with that return code (3 is "server unavailable"), and
+`"timeout"` takes connections but answers nothing, pings included. Keep-alive
+counts emulated time on both sides, so a test sees the firmware give up on a
+silent broker after its own timeout, without waiting for it:
+
+```python
+--8<-- "examples/mqtt-lamp/tests/test_lamp.py:silent"
+```
+
+The broker keeps no session for a client that is away: every session is
+clean, nothing is queued for a client while it is offline, and nothing
+unacknowledged is sent again. The failure timeline shows each step:
+
+```text
+-0.002 s  broker    CONNECT 'mqtt-lamp', keep-alive 15 s, will home/lamp/status 'offline': accepted
++0.000 s  broker    <- home/lamp/status 'online' (QoS 0, retained)
++0.000 s  broker    'mqtt-lamp' subscribes to home/lamp/set (QoS 1)
++0.000 s  --------- act ---------
++0.000 s  broker    bench publishes home/lamp/set 'on' (QoS 1)
++0.000 s  broker    -> 'mqtt-lamp': home/lamp/set 'on' (QoS 1)
++0.004 s  serial    [    1619] lamp on (command)
++0.004 s  lamp      firmware sets GPIO2 high
++0.004 s  broker    <- home/lamp/state 'on' (QoS 0, retained)
+```
+
+<!-- api: services.Mqtt -->

@@ -6,6 +6,10 @@ export {
   type DnsServiceOptions, type SntpServiceOptions, type Endpoint, type HttpServiceOptions, type Service, type ServiceContext, type TcpService, type TlsOptions,
   type UdpService,
 } from './services.ts';
+export {
+  mqttBroker, topicMatches, validFilter,
+  type MqttBroker, type MqttBrokerOptions, type MqttDisconnectReason, type MqttFailure, type MqttQos, type MqttWill,
+} from './mqtt.ts';
 export { benchDir, projectCa, writeFirmwareHeader, type CertificateAndKey, type ProjectCa } from './ca.ts';
 export {
   buildPlatformio, DEFAULT_WIFI, FirmwareBuildError, loadFirmware, loadImage, mergeImages,

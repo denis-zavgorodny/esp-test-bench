@@ -487,3 +487,145 @@ def test_ntp_lines_in_the_timeline():
     from esp_test_bench.report import _line
     assert _line(ntp_query(0, time=1_780_315_203_500), {}) == "ntp       asked for the time: answered 2026-06-01T12:00:03Z"
     assert _line(ntp_query(0, time=None), {}) == "ntp       asked for the time: no answer"
+
+
+def make_mqtt(records=(), **broker):
+    d = Description()
+    d.board("esp32", firmware=image("merged.bin"))
+    d.service("broker", services.Mqtt("mqtt.example.com", **broker))
+    host = FakeHost(records)
+    return TestBench(Run(host, d, None)), host
+
+
+def mqtt_publish(at, topic, payload, by="firmware", qos=0, retain=False, client_id="lamp"):
+    return {"at": at, "kind": "mqtt_publish", "service": "broker", "by": by, "client_id": client_id,
+            "topic": topic, "payload": payload, "qos": qos, "retain": retain}
+
+
+def mqtt_connect(at, code=0, will=None):
+    return {"at": at, "kind": "mqtt_connect", "service": "broker", "client_id": "lamp", "protocol": "MQTT 4",
+            "clean": True, "keepalive_s": 15, "username": "lamp", "will": will, "return_code": code}
+
+
+def test_the_broker_spec_holds_port_tls_login_and_retained_messages():
+    bench, host = make_mqtt(ca=services.TEST_CA, username="lamp", password="secret")
+    with bench.arrange() as given:
+        given.broker.retained("home/lamp/set", "on")
+        given.broker.retained("home/lamp/config", json={"level": 3}, qos=1)
+        given.boot()
+    start = next(p for m, p in host.calls if m == "start")
+    assert start["services"] == [{
+        "type": "mqtt", "name": "broker", "port": 8883, "host": "mqtt.example.com", "tls": "auto",
+        "username": "lamp", "password": "secret",
+        "retained": [{"topic": "home/lamp/set", "qos": 0, "retain": True, "payload": "on"},
+                     {"topic": "home/lamp/config", "qos": 1, "retain": True, "payload": '{"level": 3}'}]}]
+    assert make_mqtt()[0]._run.description.models["broker"].spec()["port"] == 1883
+
+
+def test_act_publishes_drops_and_fails_the_broker():
+    bench, host = make_mqtt()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.broker.publish("home/lamp/set", b"\x01\x02", qos=1)
+        when.broker.drop()
+        when.broker.fail("down")
+        when.broker.recover()
+        when.run_for("1s")
+    sets = [p for m, p in host.calls if m == "service_set"]
+    assert sets == [
+        {"name": "broker", "publish": {"topic": "home/lamp/set", "qos": 1, "retain": False, "payload_hex": "0102"}},
+        {"name": "broker", "drop": True},
+        {"name": "broker", "failure": "down"},
+        {"name": "broker", "failure": None},
+    ]
+
+
+@pytest.mark.parametrize("call, error", [
+    (lambda w: w.broker.publish("home/+/set", "on"), "without wildcards"),
+    (lambda w: w.broker.publish("home/lamp/set"), "give the payload"),
+    (lambda w: w.broker.publish("home/lamp/set", "on", qos=3), "0, 1 or 2"),
+    (lambda w: w.broker.fail(500), "CONNACK return code"),
+])
+def test_broker_stimuli_are_checked(call, error):
+    bench, _ = make_mqtt()
+    with pytest.raises(ValueError, match=error):
+        with bench.arrange() as given:
+            given.boot()
+        with bench.act() as when:
+            call(when)
+
+
+def test_published_matches_topic_payload_json_and_within():
+    records = [mqtt_publish(200_000, "home/lamp/state", '{"on": true, "level": 3}', retain=True),
+               mqtt_publish(900_000, "home/lamp/state", "off")]
+    bench, _ = make_mqtt(records)
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with bench.assert_() as then:
+        then.broker.published("home/lamp/state", json={"on": True}, retain=True, within="500ms")
+        then.broker.published("home/lamp/state", "off")
+        then.broker.never("home/lamp/status")
+        assert [r["payload"] for r in then.broker.publishes("home/lamp/state")] == ['{"on": true, "level": 3}', "off"]
+        then.broker.gaps("home/lamp/state").approx(["700ms"], tolerance="1ms")
+
+
+def test_published_within_says_what_came_and_when():
+    bench, _ = make_mqtt([mqtt_publish(900_000, "home/lamp/state", "off")])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with pytest.raises(AssertionError, match=r"did not publish 'home/lamp/state' = 'off' on broker within 500ms"
+                                             r"(.|\n)*\+900 ms  home/lamp/state 'off' \(QoS 0\)"):
+        with bench.assert_() as then:
+            then.broker.published("home/lamp/state", "off", within="500ms")
+
+
+def test_a_will_is_not_a_message_of_the_firmware():
+    will = {"topic": "home/lamp/status", "payload": "offline", "qos": 1, "retain": True}
+    bench, _ = make_mqtt([mqtt_connect(100_000, will=will),
+                          mqtt_publish(500_000, "home/lamp/status", "offline", by="will", qos=1, retain=True)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with bench.assert_() as then:
+        then.broker.never()
+        then.broker.will_published("home/lamp/status", "offline")
+        then.broker.connected(client_id="lamp", keepalive="15s", will={"payload": "offline", "retain": True})
+
+
+def test_a_will_that_differs_is_shown():
+    bench, _ = make_mqtt([mqtt_publish(500_000, "home/lamp/status", "offline", by="will", qos=1, retain=True)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with pytest.raises(AssertionError, match="sent no will to 'home/lamp/status' = 'gone' during the act; "
+                                             "it sent home/lamp/status 'offline' of 'lamp'"):
+        with bench.assert_() as then:
+            then.broker.will_published("home/lamp/status", "gone")
+
+
+def test_a_refused_connect_does_not_count_as_connected():
+    bench, _ = make_mqtt([mqtt_connect(100_000, code=4)])
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.run_for("1s")
+    with pytest.raises(AssertionError, match="bad user name or password"):
+        with bench.assert_() as then:
+            then.broker.connected()
+
+
+def test_mqtt_lines_in_the_timeline():
+    from esp_test_bench.report import _line
+    assert _line(mqtt_publish(0, "home/lamp/state", "on", retain=True), {}) == \
+        "broker    <- home/lamp/state 'on' (QoS 0, retained)"
+    assert _line(mqtt_publish(0, "home/lamp/status", "offline", by="will", qos=1), {}) == \
+        "broker    sends the will of 'lamp': home/lamp/status 'offline' (QoS 1)"
+    assert _line(mqtt_connect(0, code=3), {}) == \
+        "broker    CONNECT 'lamp', keep-alive 15 s: refused: server unavailable"

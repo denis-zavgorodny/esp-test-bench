@@ -91,7 +91,7 @@ def table(what: str) -> str:
         return _checks(services.Gaps, 'then.api.gaps("/path")')
     module, cls = what.split(".")
     names = {"Button": "button", "Led": "led", "DigitalSource": "sensor", "Serial": "serial",
-             "Board": "board", "Https": "api", "Ntp": "ntp"}
+             "Board": "board", "Https": "api", "Ntp": "ntp", "Mqtt": "broker"}
     return _model(getattr({"parts": parts, "services": services}[module], cls), names[cls])
 
 
