@@ -199,3 +199,86 @@ def test_part_lines_in_the_timeline():
                   "addr": 0x44}, {}) == "air       plugged in: sht31 on SDA=GPIO21, SCL=GPIO22 at 0x44"
     assert _line({"at": 0, "kind": "part_input", "name": "air", "input": "set:temperature=-7"}, {}) == \
         "air       set:temperature=-7"
+
+
+def test_the_other_wrappers_go_to_start_with_their_pins():
+    bench, _, host = make(air=parts.Sht31(sda=21, scl=22, addr=0x45), servo=parts.Servo(pin=13),
+                          strip=parts.Ws2812(pin=14), knob=parts.Encoder(clk=25, dt=26, sw=27))
+    with bench.arrange() as given:
+        given.air.set(humidity=70)
+        given.boot()
+    by_name = {p["name"]: p for p in next(p for m, p in host.calls if m == "start")["parts"]}
+    assert by_name["air"] == {"name": "air", "module": {"shipped": "sht31"}, "pins": {"SDA": 21, "SCL": 22},
+                              "addr": 0x45, "inputs": ["set:humidity=70"]}
+    assert by_name["servo"]["module"] == {"shipped": "sg90"} and by_name["servo"]["pins"] == {"SIG": 13}
+    assert by_name["strip"]["module"] == {"shipped": "ws2812"} and by_name["strip"]["pins"] == {"DIN": 14}
+    assert by_name["knob"]["pins"] == {"CLK": 25, "DT": 26, "SW": 27}
+    assert parts.Encoder(clk=1, dt=2).pins == {"CLK": 1, "DT": 2}
+    with pytest.raises(ValueError, match="0x44 or 0x45"):
+        parts.Sht31(sda=21, scl=22, addr=0x40)
+
+
+def acted(**models):
+    bench, run, host = make(**models)
+    with bench.arrange() as given:
+        given.boot()
+    return bench, run, host
+
+
+def test_an_encoder_turns_one_detent_an_input_and_clicks():
+    bench, _, host = acted(knob=parts.Encoder(clk=25, dt=26, sw=27))
+    with bench.act() as when:
+        when.knob.turn(2)
+        when.knob.turn(-1)
+        when.knob.click("50ms")
+        with pytest.raises(ValueError, match="at least one detent"):
+            when.knob.turn(0)
+    inputs = [p["input"] for m, p in host.calls if m == "part_input"]
+    assert inputs == ["cw", "cw", "ccw", "press", "release"]
+    assert ("run", {"us": 50_000}) in host.calls
+    host.states["knob"] = {"position": "1", "pressed": "false"}
+    with bench.assert_() as then:
+        assert then.knob.position() == 1
+
+
+@pytest.mark.parametrize("state, check, error", [
+    ({"driven": "true", "pulse_us": "1500", "angle": "90.0"}, lambda t: t.servo.is_at(90), None),
+    ({"driven": "true", "pulse_us": "1484", "angle": "87.2"}, lambda t: t.servo.is_at(90),
+     "servo is at 87.2° when the act ended, expected 90° ± 2°"),
+    ({"driven": "false", "pulse_us": "0"}, lambda t: t.servo.is_at(90), "servo is not driven"),
+    ({"driven": "false", "pulse_us": "0"}, lambda t: t.servo.is_driven(), "not driven when the act ended"),
+])
+def test_a_servo_is_checked_by_its_angle(state, check, error):
+    bench, _, host = acted(servo=parts.Servo(pin=13))
+    with bench.act() as when:
+        when.run_for("1s")
+    host.states["servo"] = state
+    if error is None:
+        with bench.assert_() as then:
+            check(then)
+            assert then.servo.angle() == 90.0
+    else:
+        with pytest.raises(AssertionError, match=error):
+            with bench.assert_() as then:
+                check(then)
+
+
+def test_a_strip_shows_its_pixels_in_order():
+    bench, _, host = acted(strip=parts.Ws2812(pin=14))
+    with bench.act() as when:
+        when.run_for("1s")
+    host.states["strip"] = {"frames": "3", "pixels": "3", "0": "#ff0000", "1": "#00ff00", "2": "#000000"}
+    with bench.assert_() as then:
+        assert then.strip.pixels() == ["#ff0000", "#00ff00", "#000000"]
+        assert then.strip.frames() == 3
+        then.strip.shows(["#FF0000", "#00ff00", "#000000"])
+
+
+def test_a_strip_that_shows_something_else_fails():
+    bench, _, host = acted(strip=parts.Ws2812(pin=14))
+    with bench.act() as when:
+        when.run_for("1s")
+    host.states["strip"] = {"frames": "1", "pixels": "2", "0": "#ff0000", "1": "#000000"}
+    with pytest.raises(AssertionError, match=r"strip shows \['#ff0000', '#000000'\], expected \['#ff0000', '#ff0000'\]"):
+        with bench.assert_() as then:
+            then.strip.shows(["#ff0000", "#ff0000"])

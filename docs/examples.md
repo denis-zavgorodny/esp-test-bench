@@ -145,6 +145,24 @@ compare the screen with snapshots and check the alarm LED.
     --8<-- "examples/weather-station/src/main.cpp"
     ```
 
+## dial
+
+A KY-040 rotary encoder counted by the PCNT sets an SG90 servo's angle, and a
+WS2812 strip shows it as a bar; pushing the knob sends the servo back to 0°.
+With ESP32Encoder, ESP32Servo and Adafruit NeoPixel.
+
+=== "tests/test_dial.py"
+
+    ```python
+    --8<-- "examples/dial/tests/test_dial.py"
+    ```
+
+=== "src/main.cpp"
+
+    ```cpp
+    --8<-- "examples/dial/src/main.cpp"
+    ```
+
 ## mqtt-lamp
 
 A lamp driven over MQTT: it follows commands on `home/lamp/set`, publishes

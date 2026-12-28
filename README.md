@@ -71,6 +71,7 @@ Each one is a complete PlatformIO project with its tests; CI runs them all.
 | [`heartbeat-watchdog`](examples/heartbeat-watchdog) | A heartbeat every 10 s, a self-restart after 60 s without one, and the boot reason after a restart or a power cut. |
 | [`night-light`](examples/night-light) | A lamp on a schedule in Kyiv time from SNTP: switched at 20:00 in winter and summer, and kept off while the time is unknown. |
 | [`weather-station`](examples/weather-station) | A DHT22, an OLED screen and a knob as virtual parts: the screen against snapshots, a change in the air, an alarm the knob sets. |
+| [`dial`](examples/dial) | A rotary encoder sets a servo's angle and an LED strip shows it, all virtual parts; the test caught a 3° error from the servo library's timer. |
 | [`mqtt-lamp`](examples/mqtt-lamp) | A lamp driven over MQTT with TLS: commands, retained state, a will, a dropped connection, a silent broker and reconnects that back off. |
 
 ## Quick start
@@ -175,6 +176,7 @@ exactly what the act produced.
 | **digital input** | `sensor.set(level)` | `sensor.set(level)` | `sensor.changes()` |
 | **LED, any output** | | | `led.is_on()`, `is_off()`, `edges()`, `pattern(over="4s").is_blink(on=, period=, tolerance=)` |
 | **sensor, knob** (virtual parts) | `air.set(temperature=, humidity=)`, `knob.set(75)` | the same | `air.was_read(at_least=)`, `reads()`, `knob.millivolts()` |
+| **servo, LED strip, encoder** | | `knob.turn(3)`, `press()`, `release()`, `click()` | `servo.is_at(90, tolerance=)`, `angle()`, `is_driven()`, `strip.shows([...])`, `pixels()`, `knob.position()` |
 | **screen** (SSD1306) | | | `screen.is_on()`, `matches("snapshots/x.png", tolerance=)`, `lit()`, `picture()` |
 | **any esp-emu part** | `part.input("set:temperature=30")` | `part.input("warmer")` | `part.state()` |
 | **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
@@ -184,7 +186,7 @@ exactly what the act produced.
 
 On the bench: `b.board("esp32" | "esp32s3" | "esp32c3", firmware=platformio(...) | image("merged.bin", elf=...))`,
 `b.part(name, parts.Button | parts.Led | parts.DigitalSource)`,
-`b.part(name, parts.Dht22(pin) | parts.Potentiometer(pin) | parts.Ssd1306(sda=, scl=) | parts.Wasm("sht31" | "my_part.wasm", pins={...}))`,
+`b.part(name, parts.Dht22(pin) | parts.Sht31(sda=, scl=) | parts.Potentiometer(pin) | parts.Ssd1306(sda=, scl=) | parts.Servo(pin) | parts.Ws2812(pin) | parts.Encoder(clk=, dt=, sw=) | parts.Wasm("tmp123" | "my_part.wasm", pins={...}))`,
 `b.service(name, services.Https("api.example.com" | ip, ca=b.test_ca | b.foreign_ca))`,
 `b.service(name, services.Ntp("pool.ntp.org"))`,
 `b.service(name, services.Mqtt("mqtt.example.com", ca=b.test_ca, username=, password=))`,
@@ -221,7 +223,8 @@ CA.
 - **Virtual parts are esp-emu's.** Sensors, screens and other devices on
   I2C, SPI, an analog pad or one wire are the parts esp-emu ships, or parts
   of your own in its format (`parts.Wasm`); the Python API has wrappers for
-  the DHT22, the SSD1306 and the potentiometer so far.
+  the DHT22, SHT31, SSD1306, potentiometer, servo, WS2812 strip and rotary
+  encoder.
 - Known engine gaps (esp-emu 1.6.0), reported by the conformance suite:
 
   | Gap | ESP32 | S3 | C3 |

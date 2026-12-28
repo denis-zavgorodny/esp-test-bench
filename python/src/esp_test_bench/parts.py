@@ -330,6 +330,134 @@ class Dht22(Wasm):
         return reads
 
 
+def _climate(temperature: float | None, humidity: float | None, low: float, high: float) -> list[str]:
+    if temperature is None and humidity is None:
+        raise ValueError("set temperature=..., humidity=... or both")
+    values = []
+    if temperature is not None:
+        values.append(f"set:temperature={_number(temperature, low, high, 'temperature')}")
+    if humidity is not None:
+        values.append(f"set:humidity={_number(humidity, 0, 100, 'humidity')}")
+    return values
+
+
+class Sht31(Wasm):
+    """A Sensirion SHT31 temperature and humidity sensor on I2C (`sda`, `scl`), at 0x44 unless its ADDR
+    pin straps it to 0x45. It measures 22.5 °C and 45 %RH until told otherwise."""
+
+    def __init__(self, sda: int, scl: int, addr: int = 0x44):
+        if addr not in (0x44, 0x45):
+            raise ValueError(f"an SHT31 answers at 0x44 or 0x45, not 0x{addr:02X}")
+        super().__init__("sht31", {"SDA": sda, "SCL": scl}, addr if addr != 0x44 else None)
+
+    def arrange_set(self, run: Run, temperature: float | None = None, humidity: float | None = None) -> None:
+        """What the sensor measures before the act: °C (-40 to 125) and %RH (0 to 100)."""
+        for value in _climate(temperature, humidity, -40, 125):
+            self._give(run, value)
+
+    def act_set(self, run: Run, temperature: float | None = None, humidity: float | None = None) -> None:
+        """The air changes: the next measurement the firmware asks for gives these."""
+        run.stimulus()
+        for value in _climate(temperature, humidity, -40, 125):
+            run.part_input(self.name, value)
+
+
+class Servo(Wasm):
+    """A hobby servo (SG90) on a PWM pin (`pin`): a pulse every 3 to 25 ms, 1 ms wide for 0° and 2 ms for
+    180°, from LEDC or MCPWM."""
+
+    def __init__(self, pin: int):
+        super().__init__("sg90", {"SIG": pin})
+
+    def assert_is_driven(self, run: Run) -> None:
+        """The firmware drives the servo when the act ended: pulses at a period a servo holds on."""
+        run.check()
+        state = run.part_state(self.name) or {}
+        if state.get("driven") != "true":
+            raise AssertionError(f"{self.name} is not driven when the act ended "
+                                 f"(last pulse {state.get('pulse_us', 0)} µs wide)")
+
+    def assert_angle(self, run: Run) -> float | None:
+        """The angle the horn is at when the act ended, 0 to 180°; None when the servo is not driven."""
+        state = run.part_state(self.name) or {}
+        return float(state["angle"]) if state.get("driven") == "true" and "angle" in state else None
+
+    def assert_is_at(self, run: Run, angle: float, tolerance: float = 2) -> None:
+        """The horn is at `angle` degrees, give or take `tolerance`, when the act ended."""
+        run.check()
+        actual = self.assert_angle(run)
+        if actual is None:
+            raise AssertionError(f"{self.name} is not driven when the act ended, expected it at {angle:g}°")
+        if abs(actual - angle) > tolerance:
+            raise AssertionError(f"{self.name} is at {actual:g}° when the act ended, expected {angle:g}° ± {tolerance:g}°")
+
+
+class Ws2812(Wasm):
+    """A WS2812 (NeoPixel) LED strip on one data pin (`pin`), the firmware driving it with RMT."""
+
+    def __init__(self, pin: int):
+        super().__init__("ws2812", {"DIN": pin})
+
+    def assert_pixels(self, run: Run) -> list[str]:
+        """The colour each LED shows when the act ended, as "#rrggbb", first LED first."""
+        state = run.part_state(self.name) or {}
+        return [state[str(i)] for i in range(int(state.get("pixels", 0)))]
+
+    def assert_frames(self, run: Run) -> int:
+        """How many frames the firmware latched since the board booted."""
+        return int((run.part_state(self.name) or {}).get("frames", 0))
+
+    def assert_shows(self, run: Run, colors: list[str]) -> None:
+        """The strip shows `colors` ("#rrggbb", first LED first) when the act ended."""
+        run.check()
+        want = [c.lower() for c in colors]
+        actual = self.assert_pixels(run)
+        if actual != want:
+            raise AssertionError(f"{self.name} shows {actual}, expected {want}")
+
+
+class Encoder(Wasm):
+    """A KY-040 rotary encoder with a push switch: `clk` and `dt`, the quadrature pair, and `sw`, the
+    switch, all closing to ground. Read it with the PCNT, or with interrupts on CLK."""
+
+    def __init__(self, clk: int, dt: int, sw: int | None = None):
+        pins = {"CLK": clk, "DT": dt}
+        if sw is not None:
+            pins["SW"] = sw
+        super().__init__("ky040", pins)
+
+    # Act
+    def act_turn(self, run: Run, detents: int) -> None:
+        """Turn the knob by `detents`: clockwise when positive. One detent takes 1 ms of edges."""
+        if not detents:
+            raise ValueError("turn by at least one detent: turn(3) clockwise, turn(-3) the other way")
+        run.stimulus()
+        for _ in range(abs(detents)):
+            run.part_input(self.name, "cw" if detents > 0 else "ccw")
+
+    def act_press(self, run: Run) -> None:
+        """Push the knob in and hold it."""
+        run.stimulus()
+        run.part_input(self.name, "press")
+
+    def act_release(self, run: Run) -> None:
+        """Let the knob go."""
+        run.stimulus()
+        run.part_input(self.name, "release")
+
+    def act_click(self, run: Run, duration: str | float = "100ms") -> None:
+        """Push the knob in, hold it for `duration` of emulated time, let it go."""
+        self.act_press(run)
+        run.run_for(micros(duration))
+        run.part_input(self.name, "release")
+
+    # Assert
+    def assert_position(self, run: Run) -> int:
+        """Detents turned since the board booted, clockwise positive: where the knob is, not what the
+        firmware counted."""
+        return int((run.part_state(self.name) or {}).get("position", 0))
+
+
 #: Set by the plugin from --etb-update-snapshots: matches() writes the screen instead of comparing.
 UPDATE_SNAPSHOTS = False
 
@@ -460,7 +588,8 @@ class Serial:
         return "; the last lines were:\n" + "\n".join(f"  +{run.since_reference(l)}  {l['line']}" for l in lines)
 
 
-__all__ = ["Button", "DigitalSource", "Dht22", "Led", "Part", "Potentiometer", "Serial", "Ssd1306", "Wasm", "show"]
+__all__ = ["Button", "DigitalSource", "Dht22", "Encoder", "Led", "Part", "Potentiometer", "Serial", "Servo", "Sht31",
+           "Ssd1306", "Wasm", "Ws2812", "show"]
 
 
 class Board:

@@ -60,6 +60,30 @@ In `conftest.py`, inside a `@bench` fixture (`def device(b): ...`):
 
 <!-- api: pictures.Picture -->
 
+### Sht31
+
+`parts.Sht31(sda, scl, addr=0x44)`
+
+<!-- api: parts.Sht31 -->
+
+### Servo
+
+`parts.Servo(pin)`
+
+<!-- api: parts.Servo -->
+
+### Ws2812
+
+`parts.Ws2812(pin)`
+
+<!-- api: parts.Ws2812 -->
+
+### Encoder
+
+`parts.Encoder(clk, dt, sw=None)`
+
+<!-- api: parts.Encoder -->
+
 ### Wasm
 
 `parts.Wasm(module, pins, addr=None)`
