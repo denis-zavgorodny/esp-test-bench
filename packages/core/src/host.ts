@@ -23,6 +23,9 @@
  *   stats
  *   service_set {name, rules?, failure?}  change a running HTTP service
  *   service_set {name, time_ms?, failure?} set a time server's clock (from now on), or stop it answering
+ *   service_set {name, publish?, drop?, failure?}  an MQTT broker: publish {topic, payload | payload_hex, qos?, retain?}
+ *                                          as the bench, drop every connection, or fail ("down", "timeout",
+ *                                          a CONNACK code; null: work again)
  *   close
  *
  * `match` is a record pattern: every key must equal the record's value, or
@@ -37,6 +40,7 @@ import { foreignCa, projectCa } from './ca.ts';
 import { DEFAULT_WIFI, loadFirmware, type FirmwareSource } from './firmware.ts';
 import { DEFAULT_EPOCH_MS, type Microseconds } from '@esp-test-bench/engine-api';
 
+import { mqttBroker, type MqttBroker, type MqttFailure, type MqttQos } from './mqtt.ts';
 import { dnsService, httpService, sntpService, type Service, type TlsOptions } from './services.ts';
 
 interface Request { jsonrpc: '2.0'; id: number | string; method: string; params?: Record<string, unknown> }
@@ -109,7 +113,23 @@ export interface NtpServiceSpec {
   time_ms?: number;
 }
 
-export type ServiceSpec = HttpServiceSpec | NtpServiceSpec;
+export interface MqttServiceSpec {
+  type: 'mqtt';
+  name: string;
+  ip?: string;
+  /** Name the firmware connects to; the bench's DNS answers it as for HTTP services. */
+  host?: string;
+  port: number;
+  /** As for HTTP services; no TLS if left out. */
+  tls?: HttpServiceSpec['tls'];
+  /** The login the broker requires; any login is accepted if left out. */
+  username?: string;
+  password?: string;
+  /** Retained messages the broker holds when the bench starts. */
+  retained?: Array<{ topic: string; payload: string; qos?: MqttQos }>;
+}
+
+export type ServiceSpec = HttpServiceSpec | NtpServiceSpec | MqttServiceSpec;
 
 interface LiveService {
   rules: Array<Rule & { used: number }>;
@@ -125,6 +145,7 @@ interface LiveClock {
 
 const liveServices = new Map<string, LiveService>();
 const liveClocks = new Map<string, LiveClock>();
+const liveBrokers = new Map<string, MqttBroker>();
 
 /**
  * Where names without an address of their own live: TEST-NET-2, a block
@@ -163,11 +184,13 @@ async function buildServices(specs: ServiceSpec[] = [], project: string):
   Promise<{ services: Service[]; hosts: Record<string, string> }> {
   liveServices.clear();
   liveClocks.clear();
+  liveBrokers.clear();
   specs = specs.map((spec) => ({ ...spec }));
   const hosts = assignAddresses(specs);
   const services: Service[] = [];
   for (const spec of specs) {
-    services.push(spec.type === 'ntp' ? ntpFromSpec(spec) : await httpFromSpec(spec, project));
+    services.push(spec.type === 'ntp' ? ntpFromSpec(spec)
+      : spec.type === 'mqtt' ? await mqttFromSpec(spec, project) : await httpFromSpec(spec, project));
   }
   // Last, so a service of the test's own on port 53 comes first.
   services.push(dnsService({ hosts }));
@@ -184,17 +207,30 @@ function ntpFromSpec(spec: NtpServiceSpec): Service {
   });
 }
 
-async function httpFromSpec(spec: HttpServiceSpec, project: string): Promise<Service> {
-  let tls: TlsOptions | undefined;
+async function tlsFromSpec(spec: HttpServiceSpec | MqttServiceSpec, project: string): Promise<TlsOptions | undefined> {
   if (spec.tls === 'auto' || spec.tls === 'foreign') {
     const name = spec.host ?? spec.ip;
     if (!name) throw new Error(`service ${spec.name}: tls "${spec.tls}" needs ip or host`);
     const ca = spec.tls === 'auto' ? await projectCa(project) : await foreignCa();
-    tls = await ca.issue([name]);
-  } else if (spec.tls) {
-    tls = { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
+    return ca.issue([name]);
+  }
+  if (spec.tls) {
+    return { cert: readFileSync(spec.tls.cert), key: readFileSync(spec.tls.key),
       ciphers: spec.tls.ciphers, maxVersion: spec.tls.max_version };
   }
+  return undefined;
+}
+
+async function mqttFromSpec(spec: MqttServiceSpec, project: string): Promise<Service> {
+  const broker = mqttBroker({ name: spec.name, ip: spec.ip, port: spec.port, tls: await tlsFromSpec(spec, project),
+    username: spec.username, password: spec.password });
+  for (const message of spec.retained ?? []) broker.publish(message.topic, message.payload, message.qos ?? 0, true);
+  liveBrokers.set(spec.name, broker);
+  return broker;
+}
+
+async function httpFromSpec(spec: HttpServiceSpec, project: string): Promise<Service> {
+  const tls = await tlsFromSpec(spec, project);
   const live: LiveService = { rules: (spec.rules ?? []).map((r) => ({ ...r, used: 0 })) };
   liveServices.set(spec.name, live);
   return httpService({
@@ -267,6 +303,16 @@ async function main(): Promise<void> {
     stats: () => need().stats,
     /** Change a running service: replace its rules, or make it fail (null: stop failing). */
     service_set(p) {
+      const broker = liveBrokers.get(p.name);
+      if (broker) {
+        if (p.publish) {
+          const { topic, payload, payload_hex: hex, qos, retain } = p.publish;
+          broker.publish(topic, hex !== undefined ? Buffer.from(hex, 'hex') : payload, qos ?? 0, retain ?? false);
+        }
+        if (p.drop) broker.drop();
+        if ('failure' in p) broker.fail((p.failure ?? undefined) as MqttFailure | undefined);
+        return;
+      }
       const clock = liveClocks.get(p.name);
       if (clock) {
         if (typeof p.time_ms === 'number') Object.assign(clock, { ms: p.time_ms, at: need().now() });

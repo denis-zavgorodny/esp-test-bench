@@ -39,5 +39,27 @@ def http_request(service: str, method: str, path: str, json: Any = None) -> Cond
     return Condition(pattern, f"{service} receiving {text}")
 
 
+def mqtt_connected(service: str, client_id: str | None = None) -> Condition:
+    pattern: dict[str, Any] = {"kind": "mqtt_connect", "service": service, "return_code": 0}
+    if client_id is not None:
+        pattern["client_id"] = client_id
+    who = f"{client_id!r}" if client_id is not None else "the firmware"
+    return Condition(pattern, f"{who} connecting to {service}")
+
+
+def mqtt_subscribed(service: str, filter: str) -> Condition:
+    return Condition({"kind": "mqtt_subscribe", "service": service, "filter": filter},
+                     f"the firmware subscribing to {filter!r} on {service}")
+
+
+def mqtt_published(service: str, topic: str, payload: str | None = None) -> Condition:
+    pattern: dict[str, Any] = {"kind": "mqtt_publish", "service": service, "by": "firmware", "topic": topic}
+    text = f"{topic!r}"
+    if payload is not None:
+        pattern["payload"] = payload
+        text += f" = {payload!r}"
+    return Condition(pattern, f"the firmware publishing {text} on {service}")
+
+
 def ntp_query(service: str) -> Condition:
     return Condition({"kind": "ntp", "service": service}, f"the firmware asking {service} for the time")

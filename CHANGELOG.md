@@ -5,6 +5,28 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- An MQTT broker: `b.service("broker", services.Mqtt("mqtt.example.com"))`
+  speaks MQTT 3.1.1 (and 3.1) with QoS 0, 1 and 2, retained messages,
+  wildcard filters, wills, keep-alive in emulated time, client take-over, an
+  optional login, and TLS with `ca=b.test_ca` (port 8883).
+  `given.broker.retained(...)` leaves a message for the firmware;
+  `when.broker.publish(...)` sends it one, `drop()` breaks its connection
+  (wills go out), `fail("down" | "timeout" | 1-5)` and `recover()` take the
+  broker away and back. `then.broker.published(...)`, `never()`,
+  `publishes()`, `subscribed()`, `connected(client_id=, keepalive=, will=)`,
+  `will_published()`, `disconnected(reason=)`, `connections()` and
+  `gaps(topic)` check what happened; `connected`, `subscribed` and
+  `published` are also conditions for `boot(until=)` and `run_until`. Every
+  session is clean: nothing is kept for a client that is away.
+- Example `mqtt-lamp`: a lamp driven over MQTT with TLS and a login, with
+  tests for commands, retained and unknown ones, the button, a dropped
+  connection, a silent broker and reconnects that back off.
+- Core: `mqttBroker({ name, port, tls?, username?, password? })`, recorded as
+  `mqtt_*` records; a TCP service can now refuse connections
+  (`accepting()`) and keep its own timeouts in emulated time (`tick()`).
+
 ## 0.8.0 (2026-12-24)
 
 ### Added

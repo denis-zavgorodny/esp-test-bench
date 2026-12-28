@@ -24,8 +24,33 @@ export type BenchRecord =
   /** An NTP request: `time` is the Unix ms the server answered with, null if it did not answer. */
   | { at: Microseconds; kind: 'ntp'; service: string; time: number | null }
   | { at: Microseconds; kind: 'tls_handshake_failed'; service: string; reason: string }
+  /** MQTT (see mqtt.ts): `payload` is null, and `payload_hex` holds the bytes, when it is not UTF-8. */
+  | { at: Microseconds; kind: 'mqtt_connect'; service: string; client_id: string; protocol: string; clean: boolean;
+      keepalive_s: number; username: string | null; will: MqttRecordedWill | null; return_code: number }
+  | { at: Microseconds; kind: 'mqtt_disconnect'; service: string; client_id: string; reason: string }
+  /** A message the broker took in: from the firmware, the bench (`client_id` null), or a will it sent on a client's behalf. */
+  | { at: Microseconds; kind: 'mqtt_publish'; service: string; by: 'firmware' | 'bench' | 'will';
+      client_id: string | null; topic: string; payload: string | null; payload_hex?: string; qos: number;
+      retain: boolean; dup?: boolean }
+  /** A message the broker sent to a client: `retain` is set for a retained one sent on subscribing. */
+  | { at: Microseconds; kind: 'mqtt_delivered'; service: string; client_id: string; topic: string;
+      payload: string | null; payload_hex?: string; qos: number; retain: boolean }
+  /** One filter of a SUBSCRIBE: `granted` is the QoS the broker gave, 128 if it refused the filter. */
+  | { at: Microseconds; kind: 'mqtt_subscribe'; service: string; client_id: string; filter: string; qos: number;
+      granted: number }
+  | { at: Microseconds; kind: 'mqtt_unsubscribe'; service: string; client_id: string; filters: string[] }
+  | { at: Microseconds; kind: 'mqtt_ping'; service: string; client_id: string }
+  | { at: Microseconds; kind: 'mqtt_protocol_error'; service: string; client_id: string | null; reason: string }
   | { at: Microseconds; kind: 'power'; on: boolean }
   | { at: Microseconds; kind: 'reset' };
+
+export interface MqttRecordedWill {
+  topic: string;
+  payload: string | null;
+  payload_hex?: string;
+  qos: number;
+  retain: boolean;
+}
 
 export type RecordKind = BenchRecord['kind'];
 export type RecordOf<K extends RecordKind> = Extract<BenchRecord, { kind: K }>;

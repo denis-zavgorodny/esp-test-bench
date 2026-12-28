@@ -58,6 +58,13 @@ In `conftest.py`, inside a `@bench` fixture (`def device(b): ...`):
 
 <!-- api: services.Gaps -->
 
+### Mqtt
+
+`services.Mqtt(hostname, port=1883, ca=None, certificate=None, username=None, password=None)`;
+port 8883 with `ca` or `certificate`.
+
+<!-- api: services.Mqtt -->
+
 ## Errors
 
 | Error | When |

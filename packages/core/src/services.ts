@@ -23,6 +23,10 @@ export interface TcpService {
   matches(ip: string, port: number): boolean;
   /** Serve one connection; `socket` carries the firmware's bytes. */
   connect(socket: Duplex, context: ServiceContext): void;
+  /** Whether it takes new connections now; a service that does not is refused, as a closed port is. Default: yes. */
+  accepting?(): boolean;
+  /** Called after every bench step, for timeouts in emulated time. */
+  tick?(context: ServiceContext): void;
 }
 
 export interface UdpService {

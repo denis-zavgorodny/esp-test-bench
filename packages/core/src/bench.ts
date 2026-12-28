@@ -58,6 +58,8 @@ export class Bench {
   readonly stepUs: Microseconds;
 
   private readonly services: Service[];
+  /** Services with timeouts of their own, told after every step. */
+  private readonly ticking: TcpService[];
   private readonly flows = new Map<number, Flow>();
   private readonly uartBuffers = new Map<number, string>();
   /** Counts bytes moved by services, so the loop knows when they have settled. */
@@ -79,6 +81,7 @@ export class Bench {
     this.engine = engine;
     this.stepUs = options.stepUs ?? 1000;
     this.services = options.services ?? [];
+    this.ticking = this.services.filter((s): s is TcpService => !isUdpService(s) && s.tick !== undefined);
     this.context = { now: () => this.now(), record: (r) => this.recording.add(r) };
   }
 
@@ -180,6 +183,7 @@ export class Bench {
     this.stats.steps++;
     this.stats.engineMs += performance.now() - t0;
     for (const event of events) this.handle(event);
+    for (const service of this.ticking) service.tick!(this.context);
     if (this.flows.size > 0) {
       const t1 = performance.now();
       await this.settle();
@@ -230,7 +234,8 @@ export class Bench {
     const net = requireCapability(this.engine, 'net');
     switch (event.kind) {
       case 'tcp_open': {
-        const service = this.services.find((s): s is TcpService => !isUdpService(s) && s.matches(event.ip, event.port));
+        const match = this.services.find((s): s is TcpService => !isUdpService(s) && s.matches(event.ip, event.port));
+        const service = match && (match.accepting?.() ?? true) ? match : undefined;
         net.accept(event.flow, service !== undefined);
         this.recording.add({ at: event.at, kind: 'tcp_open', flow: event.flow, ip: event.ip, port: event.port,
           accepted: service !== undefined });
