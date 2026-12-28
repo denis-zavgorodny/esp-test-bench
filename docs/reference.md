@@ -40,6 +40,32 @@ In `conftest.py`, inside a `@bench` fixture (`def device(b): ...`):
 
 <!-- api: parts.Pattern -->
 
+### Potentiometer
+
+`parts.Potentiometer(pin)`
+
+<!-- api: parts.Potentiometer -->
+
+### Dht22
+
+`parts.Dht22(pin)`
+
+<!-- api: parts.Dht22 -->
+
+### Ssd1306
+
+`parts.Ssd1306(sda, scl, addr=0x3C)`
+
+<!-- api: parts.Ssd1306 -->
+
+<!-- api: pictures.Picture -->
+
+### Wasm
+
+`parts.Wasm(module, pins, addr=None)`
+
+<!-- api: parts.Wasm -->
+
 ### serial (built in)
 
 <!-- api: parts.Serial -->

@@ -7,10 +7,12 @@ stimuli in Act, and queries over what was recorded in Assert. A member
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .conditions import Condition, serial_line, serial_line_matching
 from .durations import allowance, micros, show
+from .pictures import Picture
 
 if TYPE_CHECKING:
     from .runtime import Run
@@ -205,6 +207,198 @@ class Pattern:
             raise AssertionError(f"{where} blinks only part of the time (measured: {got})")
 
 
+class Wasm(Part):
+    """A virtual part: a device model the engine runs on the chip's pins and buses, such as a sensor on
+    I2C or a potentiometer on an ADC pad. `module` names one the engine ships ("dht22", "sht31",
+    "ssd1306", "potentiometer", ...) or is the path of a .wasm part of your own, in esp-emu's part
+    format; `pins` maps the part's own pin names to GPIO numbers, and `addr` is the I2C address a
+    board straps it to. Parts on one bus may share its pins."""
+
+    def __init__(self, module: str | Path, pins: dict[str, int], addr: int | None = None):
+        text = str(module)
+        if isinstance(module, Path) or "/" in text or "\\" in text or text.endswith(".wasm"):
+            self.module: dict[str, str] = {"path": str(Path(module).resolve())}
+        elif text.isidentifier():
+            self.module = {"shipped": text}
+        else:
+            raise ValueError(f"{module!r}: the name of a part the engine ships, such as 'dht22', or a .wasm path")
+        if not pins:
+            raise ValueError("a part needs its pins: pins={'SDA': 21, 'SCL': 22}")
+        self.pins = dict(pins)
+        self.addr = addr
+        self.reads = tuple(pins.values())  # checked against the chip; not driven, so a bus can be shared
+        self.inputs: list[str] = []
+        self.name = ""  # set by b.part(name, ...)
+
+    def spec(self) -> dict[str, Any]:
+        spec: dict[str, Any] = {"name": self.name, "module": self.module, "pins": self.pins, "inputs": self.inputs}
+        if self.addr is not None:
+            spec["addr"] = self.addr
+        return spec
+
+    def _give(self, run: Run, kind: str) -> None:
+        if run.booted:
+            run.part_input(self.name, kind)
+        else:
+            self.inputs.append(kind)
+
+    # Arrange
+    def arrange_input(self, run: Run, kind: str) -> None:
+        """Give the part an interaction or a value before the act, in its own words: "press", "set:temperature=21.5"."""
+        self._give(run, kind)
+
+    # Act
+    def act_input(self, run: Run, kind: str) -> None:
+        """An interaction with the part, or a value set on it, in its own words: "press", "set:temperature=21.5"."""
+        run.stimulus()
+        run.part_input(self.name, kind)
+
+    # Assert
+    def assert_state(self, run: Run) -> dict[str, str]:
+        """What the part shows when the act ended, in its own words: {"temperature": "21.5", ...}."""
+        return run.part_state(self.name) or {}
+
+
+def _number(value: float, low: float, high: float, what: str) -> str:
+    if not low <= value <= high:
+        raise ValueError(f"{what} {value} is outside what the part reports, {low} to {high}")
+    return f"{value:g}"
+
+
+class Potentiometer(Wasm):
+    """A potentiometer whose wiper holds a voltage on an ADC pad (`pin`), 0 to 3.3 V as it turns."""
+
+    def __init__(self, pin: int):
+        super().__init__("potentiometer", {"W": pin})
+
+    def arrange_set(self, run: Run, position: float) -> None:
+        """Turn the knob before the act: 0 to 100 (%), 0 V to 3.3 V on the pad."""
+        self._give(run, f"set:position={_number(position, 0, 100, 'position')}")
+
+    def act_set(self, run: Run, position: float) -> None:
+        """Turn the knob to `position`, 0 to 100 (%)."""
+        run.stimulus()
+        run.part_input(self.name, f"set:position={_number(position, 0, 100, 'position')}")
+
+    def assert_millivolts(self, run: Run) -> int:
+        """The voltage it held on the pad when the act ended, in mV."""
+        return int(run.part_state(self.name)["millivolts"])
+
+
+class Dht22(Wasm):
+    """A DHT22 (AM2302) temperature and humidity sensor on one wire (`pin`)."""
+
+    def __init__(self, pin: int):
+        super().__init__("dht22", {"DATA": pin})
+        self._reads_before_act = 0
+
+    def _values(self, temperature: float | None, humidity: float | None) -> list[str]:
+        if temperature is None and humidity is None:
+            raise ValueError("set temperature=..., humidity=... or both")
+        values = []
+        if temperature is not None:
+            values.append(f"set:temperature={_number(temperature, -40, 80, 'temperature')}")
+        if humidity is not None:
+            values.append(f"set:humidity={_number(humidity, 0, 99.9, 'humidity')}")
+        return values
+
+    def arrange_set(self, run: Run, temperature: float | None = None, humidity: float | None = None) -> None:
+        """What the sensor measures before the act: °C (-40 to 80) and %RH (0 to 99.9)."""
+        for value in self._values(temperature, humidity):
+            self._give(run, value)
+
+    def act_set(self, run: Run, temperature: float | None = None, humidity: float | None = None) -> None:
+        """The air changes: the next reading the firmware takes gives these."""
+        run.stimulus()
+        for value in self._values(temperature, humidity):
+            run.part_input(self.name, value)
+
+    def act_started(self, run: Run) -> None:
+        self._reads_before_act = int((run.part_state(self.name) or {}).get("reads", 0))
+
+    def assert_reads(self, run: Run) -> int:
+        """How many readings the firmware took during the act."""
+        return int(run.part_state(self.name).get("reads", 0)) - self._reads_before_act
+
+    def assert_was_read(self, run: Run, at_least: int = 1) -> int:
+        """The firmware took at least `at_least` readings during the act; returns how many."""
+        run.check()
+        reads = self.assert_reads(run)
+        if reads < at_least:
+            raise AssertionError(f"the firmware read {self.name} {reads} time(s) during the act, "
+                                 f"expected at least {at_least}")
+        return reads
+
+
+#: Set by the plugin from --etb-update-snapshots: matches() writes the screen instead of comparing.
+UPDATE_SNAPSHOTS = False
+
+
+class Ssd1306(Wasm):
+    """An SSD1306 128x64 OLED screen on I2C (`sda`, `scl`), at 0x3C unless strapped to 0x3D."""
+
+    def __init__(self, sda: int, scl: int, addr: int = 0x3C):
+        super().__init__("ssd1306", {"SDA": sda, "SCL": scl}, addr if addr != 0x3C else None)
+
+    def _picture(self, run: Run) -> Picture:
+        state = run.part_state(self.name) or {}
+        bits = run.part_render(self.name)
+        width, height = int(state.get("width", 128)), int(state.get("height", 64))
+        if bits is None:
+            bits = bytes((width + 7) // 8 * height)  # the firmware drew nothing yet: a dark screen
+        if state.get("inverted") == "true":
+            bits = bytes(b ^ 0xFF for b in bits)
+        if state.get("on") != "true":
+            bits = bytes(len(bits))  # a screen that is off shows nothing
+        return Picture(width, height, bits)
+
+    def assert_is_on(self, run: Run) -> None:
+        """The firmware switched the screen on (display on, command 0xAF)."""
+        run.check()
+        if (run.part_state(self.name) or {}).get("on") != "true":
+            raise AssertionError(f"{self.name} is off when the act ended")
+
+    def assert_is_off(self, run: Run) -> None:
+        """The screen is off when the act ended."""
+        run.check()
+        if (run.part_state(self.name) or {}).get("on") == "true":
+            raise AssertionError(f"{self.name} is on when the act ended")
+
+    def assert_picture(self, run: Run) -> Picture:
+        """What the screen shows when the act ended, for checks of your own: `.lit(x, y)`, `.count()`, `.text()`."""
+        return self._picture(run)
+
+    def assert_lit(self, run: Run) -> int:
+        """How many pixels are lit when the act ended."""
+        return self._picture(run).count()
+
+    def assert_matches(self, run: Run, snapshot: str | Path, tolerance: int = 0) -> None:
+        """The screen shows what the PNG `snapshot` holds (a path from the test's folder), to within
+        `tolerance` pixels. A snapshot that is missing, or every one with --etb-update-snapshots, is
+        written from the screen instead: check it, and commit it with the test."""
+        run.check()
+        picture = self._picture(run)
+        path = Path(snapshot)
+        if not path.is_absolute():
+            path = run.test_dir / path
+        if UPDATE_SNAPSHOTS:
+            picture.save(path)
+            return
+        if not path.exists():
+            picture.save(path)
+            raise AssertionError(f"no snapshot at {path}: wrote what {self.name} shows there; "
+                                 f"look at it, and run the test again")
+        want = Picture.load(path)
+        if (want.width, want.height) != (picture.width, picture.height):
+            raise AssertionError(f"{path} is {want.width}x{want.height}, {self.name} is "
+                                 f"{picture.width}x{picture.height}")
+        differ = picture.differences(want)
+        if differ > tolerance:
+            actual = picture.save(path.with_suffix(".actual.png"))
+            raise AssertionError(f"{self.name} differs from {path} in {differ} pixel(s) "
+                                 f"(tolerance {tolerance}); what it shows is in {actual}")
+
+
 class Serial:
     """UART0 of the board; built in, available as `serial` in every phase."""
 
@@ -266,7 +460,7 @@ class Serial:
         return "; the last lines were:\n" + "\n".join(f"  +{run.since_reference(l)}  {l['line']}" for l in lines)
 
 
-__all__ = ["Button", "DigitalSource", "Led", "Part", "Serial", "show"]
+__all__ = ["Button", "DigitalSource", "Dht22", "Led", "Part", "Potentiometer", "Serial", "Ssd1306", "Wasm", "show"]
 
 
 class Board:

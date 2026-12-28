@@ -1,0 +1,5 @@
+.pio/
+.esp-test-bench/
+include/secrets.h
+.pytest_cache/
+tests/snapshots/*.actual.png

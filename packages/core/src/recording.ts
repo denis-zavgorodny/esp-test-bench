@@ -41,6 +41,10 @@ export type BenchRecord =
   | { at: Microseconds; kind: 'mqtt_unsubscribe'; service: string; client_id: string; filters: string[] }
   | { at: Microseconds; kind: 'mqtt_ping'; service: string; client_id: string }
   | { at: Microseconds; kind: 'mqtt_protocol_error'; service: string; client_id: string | null; reason: string }
+  /** A virtual part plugged in: `module` is the name of one the engine ships, or a file of the test's own. */
+  | { at: Microseconds; kind: 'part_add'; name: string; module: string; pins: Record<string, number>; addr?: number }
+  /** What the bench did to a part: an interaction ("press") or a value ("set:temperature=21.5"). */
+  | { at: Microseconds; kind: 'part_input'; name: string; input: string }
   | { at: Microseconds; kind: 'power'; on: boolean }
   | { at: Microseconds; kind: 'reset' };
 

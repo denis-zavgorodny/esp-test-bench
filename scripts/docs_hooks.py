@@ -12,7 +12,7 @@ import inspect
 import re
 from typing import Any
 
-from esp_test_bench import description, parts, runtime, services
+from esp_test_bench import description, parts, pictures, runtime, services
 
 PHASES = (("arrange", "given"), ("act", "when"), ("assert", "then"))
 MARKER = re.compile(r"^<!-- api: ([\w.]+) -->$", re.M)
@@ -87,11 +87,14 @@ def table(what: str) -> str:
         return _bench()
     if what == "parts.Pattern":
         return _checks(parts.Pattern, 'then.led.pattern(over="4s")')
+    if what == "pictures.Picture":
+        return _checks(pictures.Picture, "then.screen.picture()")
     if what == "services.Gaps":
         return _checks(services.Gaps, 'then.api.gaps("/path")')
     module, cls = what.split(".")
     names = {"Button": "button", "Led": "led", "DigitalSource": "sensor", "Serial": "serial",
-             "Board": "board", "Https": "api", "Ntp": "ntp", "Mqtt": "broker"}
+             "Board": "board", "Https": "api", "Ntp": "ntp", "Mqtt": "broker",
+             "Wasm": "device", "Potentiometer": "knob", "Dht22": "air", "Ssd1306": "screen"}
     return _model(getattr({"parts": parts, "services": services}[module], cls), names[cls])
 
 

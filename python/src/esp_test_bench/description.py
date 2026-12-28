@@ -18,7 +18,7 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from .host import Host
-from .parts import Board, Part, Serial
+from .parts import Board, Part, Serial, Wasm
 from .runtime import PhaseError, Run, TestBench
 from .services import FOREIGN_CA, TEST_CA, Service
 
@@ -79,6 +79,8 @@ class Description:
         for other_name, other in self.models.items():
             if isinstance(other, Part) and set(model.drives) & set(other.drives):
                 raise ValueError(f"parts {other_name} and {name} both drive GPIO{sorted(set(model.drives) & set(other.drives))[0]}")
+        if isinstance(model, Wasm):
+            model.name = name
         self.models[name] = model
 
     def wifi(self, ssid: str, password: str) -> None:
@@ -132,6 +134,9 @@ class Description:
             "firmware": self.firmware,
             "services": [m.spec() for m in self.models.values() if isinstance(m, Service)],
         }
+        virtual = [m.spec() for m in self.models.values() if isinstance(m, Wasm)]
+        if virtual:
+            params["parts"] = virtual
         if self.wifi_network:
             params["wifi"] = self.wifi_network
         return params
@@ -150,6 +155,7 @@ def bench(fn: Callable[[Description], None]) -> Any:
             if not reason:
                 raise PhaseError('@multi_act needs a reason: @multi_act(reason="...")')
         run = Run(bench_host, description, reason)
+        run.test_dir = Path(request.node.path).parent
         try:
             yield TestBench(run)
             if not getattr(request.node, "_etb_failed", False):
