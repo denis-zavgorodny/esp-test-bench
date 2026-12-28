@@ -16,6 +16,14 @@ const ARCHIVE = `esp-emu-${ESP_EMU_VERSION}-wasm.tar.gz`;
 const URL = `https://github.com/espressif/esp-emulator/releases/download/v${ESP_EMU_VERSION}/${ARCHIVE}`;
 const SHA256 = '781d255ed43d25341c14ee420b4c8ee2d0d80e7c4a7a2287e4abdbd0567e568b';
 const FILES = ['esp_emu.js', 'esp_emu_bg.wasm', 'LICENSE'];
+/**
+ * What runs virtual parts, from the release's www/ folder: the glue that runs
+ * one part (part-worker.js), what it imports, and the parts themselves
+ * (www/*.wasm), kept under cosim/ and parts/.
+ */
+const COSIM_FILES = ['part-worker.js', 'cosim.js', 'vendor/esp_cosim_pb.js'];
+/** Written last, so its presence means the entry is complete. */
+const PARTS_INDEX = 'parts/index.json';
 
 function cacheRoot(): string {
   if (process.env.ESP_TEST_BENCH_CACHE) return process.env.ESP_TEST_BENCH_CACHE;
@@ -26,8 +34,10 @@ function cacheRoot(): string {
 }
 
 /**
- * Directory with esp_emu.js and esp_emu_bg.wasm.
- * `ESP_TEST_BENCH_ESP_EMU_WASM` points at an unpacked build instead (offline use).
+ * Directory with esp_emu.js and esp_emu_bg.wasm, and with cosim/ and parts/
+ * (see COSIM_FILES). `ESP_TEST_BENCH_ESP_EMU_WASM` points at an unpacked
+ * build instead (offline use): the release's www/pkg/ folder, whose parent
+ * www/ then has the parts.
  */
 export async function espEmuPackageDir(): Promise<string> {
   const override = process.env.ESP_TEST_BENCH_ESP_EMU_WASM;
@@ -46,13 +56,23 @@ export async function espEmuPackageDir(): Promise<string> {
 
   // Take only the files we use out of the archive, in Node: no `tar` on PATH is
   // needed (on Windows, Git Bash's GNU tar reads C:\... as a remote host).
-  const prefix = `esp-emu-${ESP_EMU_VERSION}-wasm/www/pkg/`;
+  const www = `esp-emu-${ESP_EMU_VERSION}-wasm/www/`;
   const entries = tarEntries(gunzipSync(archive));
-  const wanted = FILES.map((f) => {
-    const data = entries.get(prefix + f);
-    if (!data) throw new Error(`${ARCHIVE}: ${prefix + f} is missing`);
-    return [f, data] as const;
-  });
+  const take = (from: string, to: string) => {
+    const data = entries.get(www + from);
+    if (!data) throw new Error(`${ARCHIVE}: ${www + from} is missing`);
+    return [to, data] as const;
+  };
+  const parts = [...entries.keys()]
+    .filter((name) => name.startsWith(www) && /^[a-z0-9_]+\.wasm$/.test(name.slice(www.length)))
+    .map((name) => name.slice(www.length, -'.wasm'.length))
+    .sort();
+  const wanted = [
+    ...FILES.map((f) => take(`pkg/${f}`, f)),
+    ...COSIM_FILES.map((f) => take(f, `cosim/${f}`)),
+    ...parts.map((part) => take(`${part}.wasm`, `parts/${part}.wasm`)),
+    [PARTS_INDEX, Buffer.from(JSON.stringify(parts))] as const,
+  ];
 
   // Parallel workers may download at the same time. Each writes a directory of
   // its own next to the cache entry and renames the whole directory into place:
@@ -63,7 +83,10 @@ export async function espEmuPackageDir(): Promise<string> {
   mkdirSync(parent, { recursive: true });
   const staging = mkdtempSync(join(parent, `${ESP_EMU_VERSION}.tmp-`));
   try {
-    for (const [f, data] of wanted) writeFileSync(join(staging, f), data);
+    for (const [f, data] of wanted) {
+      mkdirSync(dirname(join(staging, f)), { recursive: true });
+      writeFileSync(join(staging, f), data);
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         renameSync(staging, dir);
@@ -81,7 +104,17 @@ export async function espEmuPackageDir(): Promise<string> {
 }
 
 function complete(dir: string): boolean {
-  return FILES.every((f) => existsSync(join(dir, f)));
+  // An entry from before parts were taken lacks PARTS_INDEX, and is replaced.
+  return [...FILES, PARTS_INDEX].every((f) => existsSync(join(dir, f)));
+}
+
+/** Where the parts and the glue that runs them are, for the build in `packageDir`. */
+export function cosimDirs(packageDir: string): { cosim: string; parts: string } {
+  if (existsSync(join(packageDir, PARTS_INDEX))) {
+    return { cosim: join(packageDir, 'cosim'), parts: join(packageDir, 'parts') };
+  }
+  const www = dirname(packageDir); // an unpacked release, given as its www/pkg/
+  return { cosim: www, parts: www };
 }
 
 /**

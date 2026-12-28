@@ -5,6 +5,17 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Added
+
+- Engine: virtual parts (`virtual_parts` capability, `engine.parts`). The
+  esp-emu engine plugs in the parts esp-emu 1.6.0 ships (potentiometer,
+  DHT22, SHT31, SSD1306, pushbutton, servo, WS2812, rotary encoder and
+  others) or a part of your own, a `.wasm` module in esp-emu's part format.
+  Parts run in the bench's thread and are served every 20 µs of emulated time
+  while any is on the board, so they answer within their protocol's timing
+  and a run repeats. The conformance suite checks an analog pad, a DHT22 and
+  an I2C sensor on every chip. Not yet in the Python API.
+
 ## 0.9.0 (2026-12-28)
 
 ### Added

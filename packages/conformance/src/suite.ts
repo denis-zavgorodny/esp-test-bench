@@ -25,7 +25,20 @@ export interface ConformanceCase {
   requires: Capability[];
   level: 'required' | 'fidelity';
   services?: () => Service[];
-  run(bench: Bench): Promise<void>;
+  run(bench: Bench, chip: string): Promise<void>;
+}
+
+/** Pins for the parts cases, per chip: an ADC1 pad, a free GPIO, and I2C pins. */
+const PART_PINS: Record<string, { adc: number; dht: number; sda: number; scl: number }> = {
+  esp32: { adc: 34, dht: 13, sda: 21, scl: 22 },
+  esp32s3: { adc: 5, dht: 13, sda: 8, scl: 9 },
+  esp32c3: { adc: 3, dht: 7, sda: 5, scl: 6 },
+};
+
+function partPins(chip: string) {
+  const pins = PART_PINS[chip];
+  if (!pins) throw new Error(`no part pins for ${chip}`);
+  return pins;
 }
 
 async function joinWifi(bench: Bench): Promise<string> {
@@ -251,6 +264,59 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
+    name: 'parts: a potentiometer holds its voltage on an ADC pad',
+    requires: ['virtual_parts'],
+    level: 'required',
+    async run(bench, chip) {
+      const parts = bench.engine.parts!;
+      const { adc } = partPins(chip);
+      await parts.add('knob', 'potentiometer', { pins: { W: adc } });
+      await parts.input('knob', 'set:position=25');
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite(`adc ${adc}\n`);
+      const low = Number((await bench.waitForLine(/^ETB adc /, 1 * S)).split(' ')[2]);
+      await parts.input('knob', 'set:position=75');
+      bench.uartWrite(`adc ${adc}\n`);
+      const high = Number((await bench.waitForLine(/^ETB adc /, 1 * S)).split(' ')[2]);
+      const state = await parts.state('knob');
+      assert.equal(state?.position, '75');
+      const want = Number(state?.millivolts);
+      assert.ok(Math.abs(high - want) < 150, `75 %: read ${high} mV, the part holds ${want} mV`);
+      assert.ok(Math.abs(low - want / 3) < 150, `25 %: read ${low} mV, expected about ${Math.round(want / 3)} mV`);
+    },
+  },
+  {
+    name: 'parts: a DHT22 answers on one wire within its timing',
+    requires: ['virtual_parts'],
+    level: 'required',
+    async run(bench, chip) {
+      const parts = bench.engine.parts!;
+      const { dht } = partPins(chip);
+      await parts.add('dht', 'dht22', { pins: { DATA: dht } });
+      await parts.input('dht', 'set:temperature=-4.5');
+      await parts.input('dht', 'set:humidity=61.2');
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite(`dht ${dht}\n`);
+      assert.equal(await bench.waitForLine(/^ETB dht /, 1 * S), 'ETB dht -4.5 61.2');
+      assert.equal((await parts.state('dht'))?.reads, '1');
+    },
+  },
+  {
+    name: 'parts: an I2C sensor answers at its address',
+    requires: ['virtual_parts'],
+    level: 'required',
+    async run(bench, chip) {
+      const parts = bench.engine.parts!;
+      const { sda, scl } = partPins(chip);
+      await parts.add('air', 'sht31', { pins: { SDA: sda, SCL: scl } });
+      await parts.input('air', 'set:temperature=31.5');
+      await parts.input('air', 'set:humidity=62');
+      await bench.waitForLine(/^ETB boot /, 3 * S);
+      bench.uartWrite(`sht31 ${sda} ${scl}\n`);
+      assert.equal(await bench.waitForLine(/^ETB sht31 /, 1 * S), 'ETB sht31 31.5 62.0');
+    },
+  },
+  {
     name: 'fault: abort() is reported as a fault',
     requires: [],
     level: 'required',
@@ -305,7 +371,7 @@ export async function runSuite(plugin: EnginePlugin, firmware: FirmwareImage,
       const bench = await Bench.start({ engine: plugin, firmware, wifi: WIFI, services: c.services?.() });
       const wall = performance.now();
       try {
-        await c.run(bench);
+        await c.run(bench, firmware.chip);
         result = { name: c.name, level: c.level, outcome: 'pass' };
       } catch (error) {
         result = { name: c.name, level: c.level, outcome: 'fail',
