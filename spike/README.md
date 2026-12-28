@@ -1,5 +1,10 @@
 # Spike experiments
 
-One-off scripts from the engine spike (December 2026): speed, determinism,
-network event formats and the refused-connection hang in esp-emu 1.6.0.
-Some read files outside the repository. Run with `node spike/<name>.ts`.
+Reproductions of esp-emu 1.6.0 gaps the bench works around, kept for
+reports upstream. Some read files outside the repository. Run with
+`node spike/<name>.ts`.
+
+- `wifi-drop.ts`: the soft AP cannot be taken away and brought back, so
+  the bench has no Wi-Fi drop.
+- `refused.ts`, `refuse-variants.ts`, `refuse-other-ip.ts`: a connection
+  to an address with no service behind it hangs instead of being refused.
