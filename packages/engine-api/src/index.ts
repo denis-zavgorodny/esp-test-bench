@@ -131,6 +131,15 @@ export interface DirectGpio {
 export interface FlowNetwork {
   /** Answer a `tcp_open`: accept the connection or refuse it. */
   accept(flow: number, ok: boolean): void;
+  /**
+   * Optional: `decide` is asked about each connection as soon as the engine
+   * sees it, before the firmware's `connect()` can complete, and a `false`
+   * refuses it at once, as a closed port does. An engine whose own network
+   * answers a connection before the host does needs it for a refusal to reach
+   * `connect()`. The `tcp_open` event still follows; `accept` for a flow
+   * refused this way is ignored.
+   */
+  screen?(decide: (ip: string, port: number) => boolean): void;
   send(flow: number, data: Uint8Array): void;
   close(flow: number, reset: boolean): void;
   /** A datagram to the firmware's `port`, from `ip:srcPort`. */

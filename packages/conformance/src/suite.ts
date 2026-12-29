@@ -328,15 +328,19 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
-    // esp-emu 1.6–1.7: its NAT completes the handshake before the bench answers,
-    // and after a refusal the guest's lwIP never returns from the exchange.
-    name: 'fidelity: a connection with no service behind it fails',
+    // As against a closed port on a chip, connect() itself fails. esp-emu's NAT
+    // completes the handshake without waiting for the host, so this holds only
+    // if the engine refuses at once (FlowNetwork.screen); a later refusal
+    // reaches the firmware as a reset after connect() succeeded.
+    name: 'fidelity: a connection with no service behind it is refused',
     requires: ['flow_network'],
     level: 'fidelity',
     async run(bench) {
       const gw = await joinWifi(bench);
-      bench.uartWrite(`tcp ${gw} 7001\n`);
-      assert.match(await bench.waitForLine(/^ETB tcp /, 6 * S), /^ETB tcp error /);
+      for (const target of [`${gw} 7001`, '10.9.9.9 7001']) {
+        bench.uartWrite(`tcp ${target}\n`);
+        assert.equal(await bench.waitForLine(/^ETB tcp /, 6 * S), 'ETB tcp error connect', `tcp ${target}`);
+      }
     },
   },
   {
