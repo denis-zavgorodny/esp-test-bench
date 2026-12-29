@@ -126,5 +126,7 @@ port 8883 with `ca` or `certificate`.
 
 ## Durations
 
-`"500us"`, `"200ms"`, `"3s"`, `"1.5 s"`, `"2min"`, or a number of seconds.
+`"500us"`, `"200ms"`, `"3s"`, `"1.5 s"`, `"2min"` or `"2m"`, `"1h"`, parts
+together, the largest first (`"1m30s"`, `"15min5s"`), or a number of
+seconds.
 Tolerances are a percentage (`"5%"`) or a duration (`"15ms"`).
