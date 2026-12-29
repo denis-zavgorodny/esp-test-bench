@@ -13,6 +13,12 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 - `when.api.recover()` and `when.ntp.recover()`: an HTTPS or time server
   answers again after `fail(...)`, as an MQTT broker already could.
 
+### Changed
+
+- Status: beta. The API of the tests is settled; the new
+  [Compatibility](https://esp-test-bench.dev/compatibility/) page says what
+  is kept stable and how a change is announced.
+
 ## 0.10.0 (2026-12-29)
 
 ### Added
