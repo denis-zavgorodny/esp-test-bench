@@ -3,7 +3,7 @@
 Every package (npm and PyPI) shares one version. Changes are listed under
 "Unreleased" as they are merged and get a version when it is released.
 
-## Unreleased
+## 0.11.0 (2026-12-29)
 
 ### Added
 
