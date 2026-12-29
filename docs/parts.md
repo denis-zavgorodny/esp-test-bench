@@ -170,7 +170,7 @@ when.air.input("warmer")
 then.air.state()  # {"temperature": "31.5", "humidity": "45"}
 ```
 
-esp-emu 1.6.0 ships `potentiometer` (pin `W`), `dht22` (`DATA`), `sht31` and
+esp-emu 1.7.0 ships `potentiometer` (pin `W`), `dht22` (`DATA`), `sht31` and
 `ssd1306` (`SDA`, `SCL`), `pushbutton` (`A`), `sg90`
 (servo), `ws2812`, `ky040` (rotary encoder), `tmp123`, `mhz19b`, `vs1838b`,
 `inmp441`, `max98357a`, `ov2640` and `ov5647`. Their pins and the

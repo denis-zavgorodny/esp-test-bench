@@ -18,7 +18,7 @@ firmware's chip from PlatformIO's board, and a mismatch fails Arrange.
 
 Every chip passes the engine's conformance suite: boot, UART, GPIO, timing,
 Wi-Fi with TCP and UDP, `select()` timeouts, restart, power and reset, and
-fault reports. The fidelity cases find these gaps in esp-emu 1.6.0:
+fault reports. The fidelity cases find these gaps in esp-emu 1.7.0:
 
 | Gap | ESP32 | S3 | C3 |
 | --- | :---: | :---: | :---: |

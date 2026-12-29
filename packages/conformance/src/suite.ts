@@ -197,7 +197,7 @@ export const CASES: ConformanceCase[] = [
       assert.equal(restart.length, 1);
       // The clock goes on across the restart: the first tick comes 1 s after the boot, not at once.
       const boot = bench.recording.of('uart').find((r) => r.at >= restart[0]!.at && r.line.startsWith('ETB boot'))!;
-      // A software restart goes through the ROM and the bootloader (about 0.7 s on esp-emu 1.6.0).
+      // A software restart goes through the ROM and the bootloader (about 0.7 s on esp-emu 1.7.0).
       assert.ok(boot.at - restart[0]!.at < 1.5 * S,
         `booted ${((boot.at - restart[0]!.at) / 1000).toFixed(0)} ms after the restart`);
       const tick = await bench.runUntil((r) => r.kind === 'uart' && r.line.startsWith('ETB tick'), 2 * S, 'tick');
@@ -328,7 +328,7 @@ export const CASES: ConformanceCase[] = [
     },
   },
   {
-    // esp-emu 1.6.0: its NAT completes the handshake before the bench answers,
+    // esp-emu 1.6–1.7: its NAT completes the handshake before the bench answers,
     // and after a refusal the guest's lwIP never returns from the exchange.
     name: 'fidelity: a connection with no service behind it fails',
     requires: ['flow_network'],

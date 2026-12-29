@@ -11,10 +11,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
-export const ESP_EMU_VERSION = '1.6.0';
+export const ESP_EMU_VERSION = '1.7.0';
 const ARCHIVE = `esp-emu-${ESP_EMU_VERSION}-wasm.tar.gz`;
 const URL = `https://github.com/espressif/esp-emulator/releases/download/v${ESP_EMU_VERSION}/${ARCHIVE}`;
-const SHA256 = '781d255ed43d25341c14ee420b4c8ee2d0d80e7c4a7a2287e4abdbd0567e568b';
+const SHA256 = 'de48ea776db8b91761fbb6391e6da060d19b20170d7da05eba759cfac81702b1';
 const FILES = ['esp_emu.js', 'esp_emu_bg.wasm', 'LICENSE'];
 /**
  * What runs virtual parts, from the release's www/ folder: the glue that runs

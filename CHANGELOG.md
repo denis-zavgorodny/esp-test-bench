@@ -3,6 +3,14 @@
 Every package (npm and PyPI) shares one version. Changes are listed under
 "Unreleased" as they are merged and get a version when it is released.
 
+## Unreleased
+
+### Changed
+
+- The esp-emu engine runs esp-emu 1.7.0 (was 1.6.0). The conformance suite
+  gives the same results on ESP32, S3 and C3, and the known gaps are the
+  same.
+
 ## 0.11.0 (2026-12-29)
 
 ### Added
