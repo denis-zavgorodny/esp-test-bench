@@ -220,14 +220,14 @@ CA.
   finds are below.
 - **Tested with Arduino-ESP32** on PlatformIO. A ready image from ESP-IDF
   should work through `image(...)`, but no example covers it yet.
-- **No Wi-Fi drop.** esp-emu 1.6.0 cannot take the access point away and
+- **No Wi-Fi drop.** esp-emu 1.7.0 cannot take the access point away and
   bring it back ([`spike/wifi-drop.ts`](spike/wifi-drop.ts)).
 - **Virtual parts are esp-emu's.** Sensors, screens and other devices on
   I2C, SPI, an analog pad or one wire are the parts esp-emu ships, or parts
   of your own in its format (`parts.Wasm`); the Python API has wrappers for
   the DHT22, SHT31, SSD1306, potentiometer, servo, WS2812 strip and rotary
   encoder.
-- Known engine gaps (esp-emu 1.6.0), reported by the conformance suite:
+- Known engine gaps (esp-emu 1.7.0), reported by the conformance suite:
 
   | Gap | ESP32 | S3 | C3 |
   | --- | :---: | :---: | :---: |

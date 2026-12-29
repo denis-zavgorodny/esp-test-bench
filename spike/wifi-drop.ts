@@ -1,5 +1,5 @@
 // Spike (2026-12-22): can the bench take the Wi-Fi away and give it back?
-// esp-emu 1.6.0's soft AP has no "off", so this renames it (set_wifi_config).
+// esp-emu's soft AP (1.6.0, 1.7.0) has no "off", so this renames it (set_wifi_config).
 // Result: no. The station never logs "Wi-Fi lost"; every connection is refused
 // (after the 10 s timeout) while the name is changed, and still after it is
 // back. So drop_wifi waits for an engine that can do it.
