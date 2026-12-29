@@ -70,7 +70,8 @@ serves; after that, the next one that matches takes over:
 
 `when.api.fail(...)` changes every answer from that moment: a status code,
 `"reset"` (the connection is reset) or `"timeout"` (the request is never
-answered):
+answered). `when.api.recover()` brings back the answers Arrange gave it, for
+an outage that ends:
 
 ```python
 --8<-- "examples/retry-backoff/tests/test_retries.py:timeout"
@@ -143,7 +144,7 @@ rule.
 ```
 
 `when.ntp.fail("timeout")` leaves every request unanswered, for the case of
-no time at all; `when.ntp.time(...)` moves the server's clock, which the
+no time at all, until `when.ntp.recover()`; `when.ntp.time(...)` moves the server's clock, which the
 firmware sees at its next sync (lwIP's SNTP asks once an hour by default).
 
 ```python

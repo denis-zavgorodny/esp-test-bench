@@ -177,6 +177,11 @@ class Https(Service):
         run.stimulus()
         run.service_set(self.name, failure=how)
 
+    def act_recover(self, run: Run) -> None:
+        """The service answers again after fail(...), by its rules from Arrange."""
+        run.stimulus()
+        run.service_set(self.name, failure=None)
+
     # --- Assert
 
     def _requests(self, run: Run, method: str | None = None, path: str | None = None,
@@ -326,6 +331,11 @@ class Ntp(Service):
             raise ValueError(f'a time server can only fail with "timeout", not {how!r}')
         run.stimulus()
         run.service_set(self.name, failure=how)
+
+    def act_recover(self, run: Run) -> None:
+        """The server answers again after fail(...)."""
+        run.stimulus()
+        run.service_set(self.name, failure=None)
 
     # --- Assert
 
