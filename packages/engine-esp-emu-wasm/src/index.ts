@@ -71,6 +71,14 @@ const NET_UDP = 4;
  * Adafruit's DHT library reads nothing at 100 µs and reads every time at 20.
  */
 const PART_SLICE_US = 20;
+/**
+ * Longest stretch the chip runs before the engine looks for new connections.
+ * esp-emu's NAT completes the firmware's TCP handshake without waiting for
+ * the host, a few hundred microseconds after the SYN (sooner on the S3, where
+ * 100 µs was too long), so a refusal must come within that time to make
+ * connect() fail, as it does on a chip.
+ */
+const NET_SLICE_US = 50;
 
 let compiled: Promise<{ dir: string; module: WebAssembly.Module }> | undefined;
 let instances = 0;
@@ -174,6 +182,10 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   private readonly partsHost: EmuParts;
 
   private readonly emu: WasmEmulator;
+  /** Asked about each new connection as soon as it is seen (FlowNetwork.screen). */
+  private screenOpen: ((ip: string, port: number) => boolean) | undefined;
+  /** Flows refused by `screenOpen`, whose `accept` is still to come. */
+  private readonly refused = new Set<number>();
   /** Diagnostics printed while the engine was created, reported with the first step. */
   private pendingLogs: Array<[LogLevel, string]>;
   private faultReported = false;
@@ -275,7 +287,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
     if (this.emu.faulted()) return events;
 
     const target = this.now() + us;
-    const slice = this.partsHost.active ? PART_SLICE_US : us;
+    const slice = Math.min(us, this.partsHost.active ? PART_SLICE_US : us, this.screenOpen ? NET_SLICE_US : us);
     // run_until counts cycles; the firmware may change the CPU clock part-way,
     // so run again for whatever emulated time is still missing.
     const limit = 16 + 2 * Math.ceil(us / slice);
@@ -286,11 +298,12 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
       if (uart) events.push({ kind: 'uart', at: this.now(), port: 0, data: uart });
       if (this.emu.needs_restart()) this.restart(events);
       if (this.partsHost.active) this.partsHost.service();
+      if (this.screenOpen) this.drainNet(events);
     }
 
     const at = this.now();
     this.collectPinChanges(at, events);
-    events.push(...parseNetEvents(this.emu.net_event_drain(), at));
+    this.drainNet(events);
 
     if (this.emu.faulted() && !this.faultReported) {
       this.faultReported = true;
@@ -306,6 +319,17 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
     for (const [pin, level] of this.inputs) this.emu.gpio_set_input(pin, level);
     events.push({ kind: 'restart', at, reason: this.powerCycled ? 'power_on' : 'software' });
     this.powerCycled = false;
+  }
+
+  /** Network events so far; a connection `screen` says no to is refused before the firmware sees it open. */
+  private drainNet(events: EngineEvent[]): void {
+    for (const event of parseNetEvents(this.emu.net_event_drain(), this.now())) {
+      if (event.kind === 'tcp_open' && this.screenOpen && !this.screenOpen(event.ip, event.port)) {
+        this.emu.net_tcp_opened(event.flow, false);
+        this.refused.add(event.flow);
+      }
+      events.push(event);
+    }
   }
 
   private collectPinChanges(at: Microseconds, events: EngineEvent[]): void {
@@ -338,7 +362,12 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   }
 
   accept(flow: number, ok: boolean): void {
+    if (this.refused.delete(flow)) return;
     this.emu.net_tcp_opened(flow, ok);
+  }
+
+  screen(decide: (ip: string, port: number) => boolean): void {
+    this.screenOpen = decide;
   }
 
   send(flow: number, data: Uint8Array): void {

@@ -5,6 +5,20 @@ Every package (npm and PyPI) shares one version. Changes are listed under
 
 ## Unreleased
 
+### Fixed
+
+- A connection to an address that no service of the bench takes, or to a
+  service that is down, is refused at once: the firmware's `connect()` fails,
+  as it does against a closed port on a chip. Before, `connect()` could
+  succeed and the connection was reset a moment later, because esp-emu's
+  network completes the handshake before the bench answers. The engine now
+  asks the bench about each connection as soon as it sees it
+  (`FlowNetwork.screen` in the engine API).
+- The conformance probe's `tcp` command waited 83 minutes for a reply after
+  a reset: `WiFiClient::setTimeout()` takes seconds. It now stops when the
+  connection is gone. The "hangs instead of being refused" gap was this, not
+  esp-emu, and it is gone from the list of known gaps.
+
 ### Changed
 
 - The esp-emu engine runs esp-emu 1.7.0 (was 1.6.0). The conformance suite

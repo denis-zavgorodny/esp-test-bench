@@ -83,6 +83,9 @@ export class Bench {
     this.services = options.services ?? [];
     this.ticking = this.services.filter((s): s is TcpService => !isUdpService(s) && s.tick !== undefined);
     this.context = { now: () => this.now(), record: (r) => this.recording.add(r) };
+    // A connection no service takes is refused as soon as the engine sees it,
+    // so the firmware's connect() fails as it does against a closed port.
+    engine.net?.screen?.((ip, port) => this.tcpServiceFor(ip, port) !== undefined);
   }
 
   now(): Microseconds {
@@ -258,12 +261,17 @@ export class Bench {
     this.uartBuffers.set(port, buffered);
   }
 
+  /** The service that takes a connection to `ip:port` now, if any. */
+  private tcpServiceFor(ip: string, port: number): TcpService | undefined {
+    const match = this.services.find((s): s is TcpService => !isUdpService(s) && s.matches(ip, port));
+    return match && (match.accepting?.() ?? true) ? match : undefined;
+  }
+
   private handleNet(event: NetEvent): void {
     const net = requireCapability(this.engine, 'net');
     switch (event.kind) {
       case 'tcp_open': {
-        const match = this.services.find((s): s is TcpService => !isUdpService(s) && s.matches(event.ip, event.port));
-        const service = match && (match.accepting?.() ?? true) ? match : undefined;
+        const service = this.tcpServiceFor(event.ip, event.port);
         net.accept(event.flow, service !== undefined);
         this.recording.add({ at: event.at, kind: 'tcp_open', flow: event.flow, ip: event.ip, port: event.port,
           accepted: service !== undefined });

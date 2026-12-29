@@ -231,7 +231,6 @@ CA.
 
   | Gap | ESP32 | S3 | C3 |
   | --- | :---: | :---: | :---: |
-  | A connection to an address with no service hangs instead of being refused | ✗ | ✗ | ✗ |
   | `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
   | `esp_restart()` resets only after 1 s, as a watchdog reset (`ESP_RST_WDT`) | | ✗ | |
   | After `esp_restart()`, the firmware crashes when it starts Wi-Fi again | | ✗ | ✗ |

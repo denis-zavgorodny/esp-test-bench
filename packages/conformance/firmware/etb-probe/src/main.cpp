@@ -104,11 +104,27 @@ static void handle(const String &cmd) {
             return;
         }
         client.print("hello\n");
-        client.setTimeout(5000);
-        const String reply = client.readStringUntil('\n');
+        // Not readStringUntil(): it waits out its timeout after a reset, and
+        // WiFiClient::setTimeout() takes seconds. This stops when the
+        // connection is gone.
+        String reply;
+        bool line = false;
+        const unsigned long start = millis();
+        while (millis() - start < 5000) {
+            if (client.available()) {
+                const char c = client.read();
+                if (c == '\n') { line = true; break; }
+                reply += c;
+            } else if (!client.connected()) {
+                break;
+            } else {
+                delay(1);
+            }
+        }
+        const bool reset = !line && !client.connected();
         client.stop();
-        if (reply.length()) Serial.printf("ETB tcp reply %s\n", reply.c_str());
-        else Serial.println("ETB tcp error timeout");
+        if (line) Serial.printf("ETB tcp reply %s\n", reply.c_str());
+        else Serial.printf("ETB tcp error %s\n", reset ? "reset" : "timeout");
     } else if (cmd.startsWith("udp ")) {
         const int sp = cmd.indexOf(' ', 4);
         IPAddress ip;
