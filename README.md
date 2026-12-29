@@ -179,8 +179,8 @@ exactly what the act produced.
 | **servo, LED strip, encoder** | | `knob.turn(3)`, `press()`, `release()`, `click()` | `servo.is_at(90, tolerance=)`, `angle()`, `is_driven()`, `strip.shows([...])`, `pixels()`, `knob.position()` |
 | **screen** (SSD1306) | | | `screen.is_on()`, `matches("snapshots/x.png", tolerance=)`, `lit()`, `picture()` |
 | **any esp-emu part** | `part.input("set:temperature=30")` | `part.input("warmer")` | `part.state()` |
-| **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
-| **time server** | `ntp.time("2026-01-15T19:59:30+02:00")`, `ntp.queried()` (condition) | `ntp.time(...)`, `ntp.fail("timeout")` | `ntp.queried(within=)`, `never()`, `queries()` |
+| **HTTPS server** | `api.respond(method, path, status=, json=, times=)`, `api.received(...)` (condition) | `api.fail(500 \| "reset" \| "timeout")`, `recover()` | `api.received(method, path, json=, headers=, within=)`, `never(...)`, `requests(...)`, `gaps(path).approx([...])`, `tls_refused()` |
+| **time server** | `ntp.time("2026-01-15T19:59:30+02:00")`, `ntp.queried()` (condition) | `ntp.time(...)`, `ntp.fail("timeout")`, `recover()` | `ntp.queried(within=)`, `never()`, `queries()` |
 | **MQTT broker** | `broker.retained(topic, payload)`; `broker.connected()`, `subscribed(filter)`, `published(topic)` (conditions) | `broker.publish(topic, payload, qos=, retain=)`, `drop()`, `fail("down" \| "timeout" \| 1-5)`, `recover()` | `broker.published(topic, payload, json=, qos=, retain=, within=)`, `never(...)`, `publishes()`, `subscribed(filter)`, `connected(client_id=, will=)`, `will_published(...)`, `disconnected(reason=)`, `gaps(topic)` |
 | **board** | | `board.reset()`, `power_off()`, `power_on()`, `power_cycle(off="5s")` | `board.restarted(reason=, within=)`, `never_restarted()`, `restarts()` |
 

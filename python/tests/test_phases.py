@@ -451,6 +451,19 @@ def test_a_time_server_that_was_not_asked_fails_queried():
             then.ntp.queried()
 
 
+def test_a_time_server_recovers_after_failing():
+    bench, _, host, _ = make_ntp()
+    with bench.arrange() as given:
+        given.boot()
+    with bench.act() as when:
+        when.ntp.fail("timeout")
+        when.run_for("1s")
+        when.ntp.recover()
+        when.run_for("1s")
+    sets = [p for m, p in host.calls if m == "service_set"]
+    assert sets == [{"name": "ntp", "failure": "timeout"}, {"name": "ntp", "failure": None}]
+
+
 def test_never_fails_when_the_firmware_asked_for_the_time():
     bench, _, _, _ = make_ntp([ntp_query(500_000, time=None)])
     with bench.arrange() as given:
@@ -629,3 +642,19 @@ def test_mqtt_lines_in_the_timeline():
         "broker    sends the will of 'lamp': home/lamp/status 'offline' (QoS 1)"
     assert _line(mqtt_connect(0, code=3), {}) == \
         "broker    CONNECT 'lamp', keep-alive 15 s: refused: server unavailable"
+
+
+def test_an_https_service_fails_and_recovers_in_act():
+    bench, run, host = make()
+    with bench.arrange() as given:
+        given.api.respond("POST", "/presses", status=200)
+        given.boot()
+    with bench.act() as when:
+        when.api.fail(500)
+        when.run_for("14min")
+        when.api.recover()
+        when.run_for("3min")
+    sets = [p for m, p in host.calls if m == "service_set"]
+    assert sets == [{"name": "api", "failure": 500}, {"name": "api", "failure": None}]
+    assert run.first_stimulus_us == 0
+    assert ("run", {"us": 180_000_000}) in host.calls
