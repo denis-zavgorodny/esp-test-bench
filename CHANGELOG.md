@@ -18,6 +18,10 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   a reset: `WiFiClient::setTimeout()` takes seconds. It now stops when the
   connection is gone. The "hangs instead of being refused" gap was this, not
   esp-emu, and it is gone from the list of known gaps.
+- Docs: the network guide says how to write firmware that does not hang
+  when the server is down ("A server that is not there"):
+  `WiFiClient::setTimeout()` takes seconds in Arduino-ESP32 2.x, and
+  `Stream` reads wait out their timeout after a reset.
 
 ### Changed
 
