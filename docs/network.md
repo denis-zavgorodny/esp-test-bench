@@ -77,6 +77,51 @@ an outage that ends:
 --8<-- "examples/retry-backoff/tests/test_retries.py:timeout"
 ```
 
+## A server that is not there
+
+A test can take the server away: `when.api.fail("reset")` resets each
+connection, `when.api.fail("timeout")` never answers, and an address no
+service of the bench has refuses the connection.
+
+A connection the bench refuses fails in `connect()`, as against a closed port
+on a chip. With `fail("reset")`, `connect()` succeeds and the connection is
+reset after it. With `fail("timeout")` it opens and nothing answers.
+`HTTPClient` and PubSubClient handle all three: they report a failed request
+or a lost connection.
+
+If the firmware seems to hang in a test when the server is down, the cause is
+most often in its own reads. Check these three things:
+
+1. **`WiFiClient::setTimeout()` takes seconds in Arduino-ESP32 2.x**, not
+   milliseconds. `client.setTimeout(5000)` waits 83 minutes. Write
+   `client.setTimeout(5)`. `connect(host, port, timeout)` does take
+   milliseconds.
+2. **`readStringUntil()`, `readBytes()` and the other `Stream` reads do not
+   stop when the connection is reset.** They wait until their timeout. A loop
+   of your own can stop as soon as the connection is gone:
+
+    ```cpp
+    String line;
+    const uint32_t start = millis();
+    while (client.connected() && millis() - start < 5000) {
+        if (!client.available()) { delay(10); continue; }
+        const char c = client.read();
+        if (c == '\n') break;
+        line += c;
+    }
+    ```
+
+3. **A `connect()` that succeeded does not mean the server is there.** Check
+   what `print()` or `write()` returned (0 after a reset), and treat an empty
+   reply as a failure.
+
+A test for this path stops the server and checks what the firmware does
+next, for example that it tries again on its schedule:
+
+```python
+--8<-- "examples/retry-backoff/tests/test_retries.py:timeout"
+```
+
 ## Checks on requests
 
 `json=` matches a subset of a JSON body. `headers=` matches the named headers
