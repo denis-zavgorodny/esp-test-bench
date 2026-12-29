@@ -3,6 +3,14 @@
 Every package (npm and PyPI) shares one version. Changes are listed under
 "Unreleased" as they are merged and get a version when it is released.
 
+## Unreleased
+
+### Added
+
+- Durations in minutes as `"16m"` as well as `"16min"`, in hours (`"1h"`),
+  and in parts, the largest first: `"1m30s"`, `"15min5s"`. `"5ms"` stays
+  5 milliseconds.
+
 ## 0.10.0 (2026-12-29)
 
 ### Added

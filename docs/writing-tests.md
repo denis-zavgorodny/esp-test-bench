@@ -53,8 +53,8 @@ Emulated time moves only in Act, and only when the test says so:
 - `when.run_until(condition, timeout="10s")` runs until something happens,
   for at most the timeout.
 
-Durations are written `"200ms"`, `"3s"`, `"1.5 s"`, `"2min"`, `"500us"`, or
-as a number of seconds.
+Durations are written `"200ms"`, `"3s"`, `"1.5 s"`, `"2min"` (or `"2m"`),
+`"1h"`, `"500us"`, in parts such as `"1m30s"`, or as a number of seconds.
 
 The firmware's clock is the bench's: `millis()` advances exactly as emulated
 time does, and nothing depends on how fast the machine is. A minute of
