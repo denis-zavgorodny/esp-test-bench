@@ -77,7 +77,9 @@ esp-emu](https://github.com/espressif/esp-emulator) in WebAssembly. Firmware
 built with PlatformIO (Arduino-ESP32 is what the examples use), or any merged
 flash image.
 
-!!! note "Status: alpha"
-    It runs real projects' tests, and the API may still change. It is
-    unofficial and not affiliated with or endorsed by Espressif Systems. See
-    [Chips](chips.md) for what the engine cannot do yet.
+!!! note "Status: beta"
+    The API of the tests is settled, and real projects run on it; what is
+    kept stable, and how a change is announced, is in
+    [Compatibility](compatibility.md). It is unofficial and not affiliated
+    with or endorsed by Espressif Systems. See [Chips](chips.md) for what the
+    engine cannot do yet.

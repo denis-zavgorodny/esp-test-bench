@@ -10,7 +10,7 @@ license = "Apache-2.0"
 readme = "README.md"
 keywords = ["esp32", "pytest", "platformio", "emulator", "e2e", "testing"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Framework :: Pytest",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Embedded Systems",

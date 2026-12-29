@@ -55,8 +55,10 @@ times relative to the start of the act (0.793 s emulated)
 **Documentation: https://esp-test-bench.dev/**
 
 > **Unofficial.** Not affiliated with or endorsed by Espressif Systems.
-> **Status: alpha.** It runs real projects' tests; the API may still change.
-> See [Limitations](#limitations).
+> **Status: beta.** The API of the tests is settled, and real projects run on
+> it; a change is announced in the changelog first
+> ([compatibility](https://esp-test-bench.dev/compatibility/)). See
+> [Limitations](#limitations).
 
 ## Examples
 
