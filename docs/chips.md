@@ -23,7 +23,6 @@ fault reports. The fidelity cases find these gaps in esp-emu 1.7.0:
 | Gap | ESP32 | S3 | C3 |
 | --- | :---: | :---: | :---: |
 | `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
-| `esp_restart()` resets only after 1 s, as a watchdog reset (`ESP_RST_WDT`) | | ✗ | |
 
 Run the suite yourself:
 
