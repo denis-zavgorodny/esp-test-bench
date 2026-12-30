@@ -7,9 +7,9 @@ description: "What esp-test-bench keeps stable between releases, what may change
 esp-test-bench is in **beta**: the API of the tests is settled, and real
 projects run on it. Until 1.0 the version is `0.MINOR.PATCH`:
 
-- A **patch** release (`0.11.1`) fixes bugs and changes nothing a test relies
+- A **patch** release (`0.12.1`) fixes bugs and changes nothing a test relies
   on.
-- A **minor** release (`0.12.0`) adds to the API. It may also change or
+- A **minor** release (`0.13.0`) adds to the API. It may also change or
   remove something, but only as the changelog's "Changed" and "Removed"
   sections say, and where it can, after one release in which the old way
   still works and warns with a `DeprecationWarning`.
@@ -18,7 +18,7 @@ Pin the version your tests were written for, and read the changelog before
 you move to a new minor release:
 
 ```text
-esp-test-bench~=0.11.0
+esp-test-bench~=0.12.0
 ```
 
 ## What is kept stable
