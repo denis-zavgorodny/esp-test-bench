@@ -24,10 +24,6 @@ fault reports. The fidelity cases find these gaps in esp-emu 1.7.0:
 | --- | :---: | :---: | :---: |
 | `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
 | `esp_restart()` resets only after 1 s, as a watchdog reset (`ESP_RST_WDT`) | | ✗ | |
-| After `esp_restart()`, the firmware crashes when it starts Wi-Fi again | | ✗ | ✗ |
-
-A reset (`when.board.reset()`) or a power cycle brings Wi-Fi up again on every
-chip.
 
 Run the suite yourself:
 

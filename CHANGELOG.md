@@ -3,6 +3,16 @@
 Every package (npm and PyPI) shares one version. Changes are listed under
 "Unreleased" as they are merged and get a version when it is released.
 
+## Unreleased
+
+### Fixed
+
+- On the ESP32-S3 and ESP32-C3, the firmware no longer crashes when it
+  starts Wi-Fi after `esp_restart()`. The engine now boots the chip through
+  its mask ROM, as the esp-emu CLI and page do; it skipped the ROM before,
+  which esp-emu does not handle across a restart on these chips. The gap is
+  gone from the list of known gaps, and the ESP32-C3 has none left.
+
 ## 0.12.0 (2026-12-30)
 
 ### Fixed

@@ -22,6 +22,7 @@ import { EmuParts, type CosimEmulator } from './parts.ts';
 /** The part of esp-emu's wasm-bindgen API this adapter uses. */
 interface WasmEmulator extends CosimEmulator {
   load_default_rom(): void;
+  set_boot_from_rom(on: boolean): void;
   set_wifi_config(ssid: string, password: string): void;
   load_firmware(data: Uint8Array): void;
   load_app_elf(data: Uint8Array): void;
@@ -404,6 +405,10 @@ const plugin: EnginePlugin = {
       const emu = new mod.WasmEmulator(firmware.chip);
       emu.load_default_rom();
       if (wifi) emu.set_wifi_config(wifi.ssid, wifi.password);
+      // Boot through the mask ROM, as the esp-emu CLI and page do. With the ROM
+      // skipped (the default here), on the S3 and C3 the firmware crashes when
+      // it starts Wi-Fi after esp_restart().
+      emu.set_boot_from_rom(true);
       emu.load_firmware(firmware.flash);
       if (firmware.elf) emu.load_app_elf(firmware.elf);
       emu.net_enable(true);
