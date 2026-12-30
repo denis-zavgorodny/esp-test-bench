@@ -33,6 +33,7 @@ interface WasmEmulator extends CosimEmulator {
   faulted(): boolean;
   fault_report(): string;
   needs_restart(): boolean;
+  read_memory(addr: number, len: number): Uint8Array;
   restart(): void;
   set_en(high: boolean): void;
   gpio_set_input(pin: number, high: boolean): void;
@@ -53,6 +54,18 @@ interface EspEmuModule {
 
 const CHIPS = ['esp32', 'esp32s3', 'esp32c3'] as const;
 type Chip = (typeof CHIPS)[number];
+
+/**
+ * esp-emu 1.7.0 on the ESP32-S3 does not act on the CPU resets esp_restart()
+ * asks for: it sets RTC_CNTL_SW_PROCPU_RST / SW_APPCPU_RST in
+ * RTC_CNTL_OPTIONS0_REG and spins, nothing happens, and the RTC watchdog it
+ * armed resets the chip 1 s later as ESP_RST_WDT. The bits read 0 at every
+ * other time, so a set bit is the restart the firmware asked for, and the
+ * engine does it. Calling the ROM's software_reset() works without this.
+ */
+const PENDING_CPU_RESET: Partial<Record<Chip, { reg: number; mask: number }>> = {
+  esp32s3: { reg: 0x6000_8000, mask: 0x30 },
+};
 /** Each chip's GPIOs, and those that wire its SPI flash: they are not the firmware's pins. */
 const CHIP_PINS: Record<Chip, { count: number; flash: ReadonlySet<number> }> = {
   esp32: { count: 40, flash: new Set([6, 7, 8, 9, 10, 11]) },
@@ -206,11 +219,13 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
   private readonly epochMs: number;
 
   private readonly pins: (typeof CHIP_PINS)[Chip];
+  private readonly pendingCpuReset: { reg: number; mask: number } | undefined;
 
   constructor(emu: WasmEmulator, chip: Chip, startupLogs: Array<[LogLevel, string]>, epochMs: number,
     packageDir: string) {
     this.emu = emu;
     this.pins = CHIP_PINS[chip];
+    this.pendingCpuReset = PENDING_CPU_RESET[chip];
     this.pendingLogs = startupLogs;
     this.epochMs = epochMs;
     this.partsHost = new EmuParts(emu, cosimDirs(packageDir));
@@ -297,7 +312,7 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
       const cycles = Math.max(1, Math.round(this.emu.cycles_per_us() * remaining));
       const uart = this.emu.run_until(cycles);
       if (uart) events.push({ kind: 'uart', at: this.now(), port: 0, data: uart });
-      if (this.emu.needs_restart()) this.restart(events);
+      if (this.emu.needs_restart() || this.cpuResetPending()) this.restart(events);
       if (this.partsHost.active) this.partsHost.service();
       if (this.screenOpen) this.drainNet(events);
     }
@@ -311,6 +326,15 @@ class EspEmuWasmEngine implements Engine, HostClock, DirectGpio, FlowNetwork {
       events.push({ kind: 'fault', at, report: this.emu.fault_report() });
     }
     return events;
+  }
+
+  /** The firmware asked for a CPU reset that esp-emu left undone (PENDING_CPU_RESET). */
+  private cpuResetPending(): boolean {
+    const pending = this.pendingCpuReset;
+    if (!pending) return false;
+    const bytes = this.emu.read_memory(pending.reg, 4);
+    const value = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+    return (value & pending.mask) !== 0;
   }
 
   private restart(events: EngineEvent[]): void {

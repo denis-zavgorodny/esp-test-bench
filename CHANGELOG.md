@@ -12,6 +12,13 @@ Every package (npm and PyPI) shares one version. Changes are listed under
   its mask ROM, as the esp-emu CLI and page do; it skipped the ROM before,
   which esp-emu does not handle across a restart on these chips. The gap is
   gone from the list of known gaps, and the ESP32-C3 has none left.
+- On the ESP32-S3, `esp_restart()` restarts the chip at once, and the
+  firmware reads `ESP_RST_SW`. esp-emu 1.7.0 leaves the CPU resets that
+  `esp_restart()` asks for undone, so the RTC watchdog reset the chip 1 s
+  later and the firmware read `ESP_RST_WDT`. The engine now does the reset
+  when the firmware has asked for it. One difference stays: the ROM's own
+  reset cause (`rtc_get_reset_reason()`) reads 3 (`RTC_SW_SYS_RST`), where
+  a chip gives 12 (`RTC_SW_CPU_RST`). The ESP32-S3 has no known gaps left.
 
 ## 0.12.0 (2026-12-30)
 
