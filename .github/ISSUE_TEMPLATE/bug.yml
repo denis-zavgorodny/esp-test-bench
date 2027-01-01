@@ -1,0 +1,51 @@
+name: Bug
+description: A test fails, hangs or behaves differently from what the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying esp-test-bench. If your firmware behaves differently on the bench than on a real board, use the "Emulator gap" form instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. Paste the pytest output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: The test
+      description: The smallest test (and `conftest.py` bench) that shows it. A link to a repository is fine.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: When a test fails, the bench writes a report to `.esp-test-bench/reports/`. Attach it (drag the file here) or paste the timeline.
+  - type: input
+    id: version
+    attributes:
+      label: esp-test-bench version
+      description: "`pip show esp-test-bench`"
+      placeholder: "0.12.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Chip
+      options: [ESP32, ESP32-S3, ESP32-C3]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, Python and Node.js
+      placeholder: "macOS 15 arm64, Python 3.12, Node 22"
+    validations:
+      required: true

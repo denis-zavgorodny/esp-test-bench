@@ -1,0 +1,43 @@
+name: Emulator gap
+description: The firmware does one thing on a real board and another on the bench.
+labels: [engine-gap]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The bench runs your firmware in [esp-emu](https://github.com/espressif/esp-emulator). Known gaps are listed in [Chips](https://esp-test-bench.dev/chips/); the engine works around some of them, and the rest are reported to Espressif.
+  - type: textarea
+    id: board
+    attributes:
+      label: On the board
+      description: What the firmware does on real hardware. Serial output helps.
+    validations:
+      required: true
+  - type: textarea
+    id: bench
+    attributes:
+      label: On the bench
+      description: What it does on the bench, with the pytest output or the report from `.esp-test-bench/reports/`.
+    validations:
+      required: true
+  - type: textarea
+    id: sketch
+    attributes:
+      label: Smallest firmware that shows it
+      description: A sketch of a few lines is best; it becomes a conformance case or a report to esp-emu.
+      render: cpp
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: esp-test-bench version and chip
+      placeholder: "0.12.2, ESP32-S3"
+    validations:
+      required: true
+  - type: input
+    id: framework
+    attributes:
+      label: Framework
+      description: Arduino core or ESP-IDF, and its version.
+      placeholder: "Arduino-ESP32 2.0.17 (espressif32@6.9.0)"
