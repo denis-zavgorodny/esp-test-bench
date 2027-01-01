@@ -213,6 +213,22 @@ Each pytest-xdist worker runs its own bench, with no host ports, so tests run
 side by side on every OS. The workers share one firmware build and one test
 CA.
 
+## How it compares
+
+- **Unit tests** (`pio test`, Unity) check functions on your computer;
+  esp-test-bench checks the whole image with Wi-Fi, TLS, servers and timers.
+  Use both.
+- **Wokwi CI** runs its simulator in Wokwi's cloud, with an account and a
+  minute quota, and tests written as YAML scenarios. esp-test-bench runs
+  locally and in any CI, tests are pytest, and the servers are part of the
+  test.
+- **Espressif's QEMU** is an emulator for debugging and security features;
+  the test side is yours to write.
+- **A board on a CI runner** checks the hardware itself. Keep a few tests
+  there and move the rest to the bench.
+
+More in [How it compares](https://esp-test-bench.dev/comparison/).
+
 ## Limitations
 
 - **Chips: ESP32, ESP32-S3 and ESP32-C3** (`b.board("esp32" | "esp32s3" |
