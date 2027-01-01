@@ -22,7 +22,7 @@ fault reports. The fidelity cases find these gaps in esp-emu 1.7.0:
 
 | Gap | ESP32 | S3 | C3 |
 | --- | :---: | :---: | :---: |
-| `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
+| `INPUT_PULLDOWN` on an undriven RTC pin (0, 2, 4, 12–15, 25–27, 32, 33) reads high right after `pinMode()`, and low from the next millisecond | ✗ | | |
 
 Run the suite yourself:
 

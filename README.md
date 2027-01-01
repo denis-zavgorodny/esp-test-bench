@@ -231,7 +231,7 @@ CA.
 
   | Gap | ESP32 | S3 | C3 |
   | --- | :---: | :---: | :---: |
-  | `INPUT_PULLDOWN` reads high on an undriven pin | ✗ | | |
+  | `INPUT_PULLDOWN` on an undriven RTC pin (0, 2, 4, 12–15, 25–27, 32, 33) reads high right after `pinMode()`, and low from the next millisecond | ✗ | | |
 
 ## How it works
 
