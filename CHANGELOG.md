@@ -3,6 +3,18 @@
 Every package (npm and PyPI) shares one version. Changes are listed under
 "Unreleased" as they are merged and get a version when it is released.
 
+## Unreleased
+
+### Fixed
+
+- On the ESP32, `INPUT_PULLDOWN` pulls an RTC-capable pin (GPIO 0, 2, 4,
+  12–15, 25–27, 32, 33) low when nothing drives it. esp-emu 1.7.0 takes a
+  pin's pull from IO_MUX only, and on these pins the ESP32 keeps it in
+  RTC_IO, so such a pin read high for good. The engine now reads those
+  pulls and drives the pin low itself. It sees them only between slices of
+  emulated time, so a read right after `pinMode()` still gives high, and
+  the pin goes low within 1 ms. The other pins were never affected.
+
 ## 0.12.1 (2026-12-30)
 
 ### Fixed

@@ -352,6 +352,14 @@ export const CASES: ConformanceCase[] = [
       assert.equal(line, 'ETB in 0');
     },
   },
+  {
+    name: 'fidelity: an undriven INPUT_PULLDOWN pin settles low',
+    requires: [],
+    level: 'fidelity',
+    async run(bench) {
+      await bench.waitForLine(/^ETB in 0$/, 3 * S);
+    },
+  },
 ];
 
 export interface CaseResult {

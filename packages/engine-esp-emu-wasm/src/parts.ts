@@ -19,7 +19,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { PartWiring, VirtualParts } from '@esp-test-bench/engine-api';
+import type { PartWiring, Pin, VirtualParts } from '@esp-test-bench/engine-api';
 
 export interface CosimEmulator {
   cosim_attach(quantumUs: number): void;
@@ -55,6 +55,8 @@ interface Part {
   said: PageMessage[];
   /** The last picture the part drew: `render` hands over only what is new. */
   picture: Uint8Array | null;
+  /** The chip's pins it is wired to. */
+  pins: Pin[];
 }
 
 /** The heartbeat a part is polled at, in emulated µs, as in esp-emu's own pages. */
@@ -114,6 +116,12 @@ export class EmuParts implements VirtualParts {
     return this.parts.size > 0;
   }
 
+  /** Whether a part is wired to `pin`: what it drives there is its own. */
+  wired(pin: Pin): boolean {
+    for (const part of this.parts.values()) if (part.pins.includes(pin)) return true;
+    return false;
+  }
+
   shipped(): readonly string[] {
     if (!this.shippedNames) {
       const index = join(this.dirs.parts, 'index.json');
@@ -138,7 +146,7 @@ export class EmuParts implements VirtualParts {
       this.attached = true;
     }
 
-    const part: Part = { said: [], picture: null, deliver: async () => {}, port: {
+    const part: Part = { said: [], picture: null, pins: Object.values(wiring.pins), deliver: async () => {}, port: {
       onmessage: null,
       postMessage: (data) => this.emu.cosim_push_inbound(name, new Uint8Array(data)),
       close() {},
