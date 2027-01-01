@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/denis-zavgorodny/esp-test-bench/discussions
+    about: How do I test this? Would it be possible to…? Ask in Discussions.
+  - name: Documentation
+    url: https://esp-test-bench.dev/
+    about: Getting started, writing tests, parts, network and CI.
