@@ -19,6 +19,8 @@ pytest -n auto tests
 [Get started](getting-started.md){ .md-button .md-button--primary }
 [See the examples](examples.md){ .md-button }
 
+![A terminal: a pytest test of a blinking LED passes; the firmware is changed to blink every 900 ms, and the test fails with the measured periods and a timeline of the LED](assets/demo.svg)
+
 ## What it is for
 
 The bugs unit tests can't reach and manual tests rarely catch:

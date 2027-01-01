@@ -15,6 +15,8 @@ retry and backoff timing, a watchdog that restarts the board, LED patterns,
 a server whose certificate the firmware must refuse. A minute of firmware
 time takes seconds, the same way every run, in CI on Linux, macOS and Windows.
 
+<img src="docs/assets/demo.svg" width="800" alt="A terminal: a pytest test of a blinking LED passes; the firmware is changed to blink every 900 ms, and the test fails with the measured periods and a timeline of the LED">
+
 ```python
 def test_a_failed_reading_is_retried_after_2_4_and_8_seconds(station):
     with station.arrange() as given:
