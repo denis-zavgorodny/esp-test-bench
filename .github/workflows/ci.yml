@@ -13,8 +13,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether a pull request can affect the tests. One that changes only the
+  # documentation or files around the repository skips test, packages and
+  # from-packages; docs runs always. Pushes to main and runs by hand run
+  # everything. A file not on the list below counts as code, so a new
+  # directory runs the tests until it is added here.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A renamed file counts under its old name too.
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          code=false
+          while IFS= read -r file; do
+            case "$file" in
+              "") ;;
+              docs/* | overrides/* | mkdocs.yml | LICENSE | NOTICE) ;;
+              .github/ISSUE_TEMPLATE/* | scripts/demo/*) ;;
+              */*) echo "affects the tests: $file"; code=true ;;
+              *.md) ;; # README.md, CHANGELOG.md and the like, at the top level only
+              *) echo "affects the tests: $file"; code=true ;;
+            esac
+          done <<< "$files"
+          [ "$code" = true ] || echo "only documentation and repository files changed: the tests are skipped"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +155,8 @@ jobs:
   # packages, outside the repository, as a user would install it.
   packages:
     name: build packages
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -132,7 +179,8 @@ jobs:
 
   from-packages:
     name: from packages (${{ matrix.os }})
-    needs: packages
+    needs: [changes, packages]
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -217,20 +265,33 @@ jobs:
           NO_MKDOCS_2_WARNING: "1"
 
   # The one check to require in branch protection: it passes only when every
-  # job above passed. It runs even when one of them failed or was cancelled
-  # (a skipped required check would count as passed), and fails then.
+  # job above passed, or was skipped because the change cannot affect it
+  # (changes). It runs even when one of them failed or was cancelled (a
+  # skipped required check would count as passed), and fails then.
   all-passed:
     name: all checks passed
-    needs: [test, packages, from-packages, docs]
+    needs: [changes, test, packages, from-packages, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
+          RESULTS: >-
+            changes=${{ needs.changes.result }}
+            test=${{ needs.test.result }}
+            packages=${{ needs.packages.result }}
+            from-packages=${{ needs.from-packages.result }}
+            docs=${{ needs.docs.result }}
         run: |
-          echo "results: $RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then echo "a job ended with: $result"; exit 1; fi
+          echo "results: $RESULTS (code changed: ${CODE:-unknown})"
+          for entry in $RESULTS; do
+            job=${entry%%=*} result=${entry#*=}
+            [ "$result" = success ] && continue
+            case "$job:$result:$CODE" in
+              test:skipped:false | packages:skipped:false | from-packages:skipped:false) continue ;;
+            esac
+            echo "$job ended with: $result"
+            exit 1
           done
